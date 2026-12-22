@@ -33,7 +33,7 @@ It takes about three minutes:
 2. You add Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) to your Chrome and copy its token. Your agent opens the page for you, and notices when you have copied it.
 3. A page opens in your browser. Say hello there, and your agent wakes up and answers.
 
-You need Google Chrome, Node.js 20 or newer and Python 3.9 or newer. If something is missing, your agent will tell you. Windows and Linux are new: every change is tested on both, but I work on a Mac myself, so [tell me](https://github.com/Veer376/browser-sense/issues) if something is off there.
+You need Google Chrome, Node.js 20 or newer and Python 3.9 or newer. If something is missing, your agent will tell you. To update later, run the `npx` line again. Windows and Linux are new: every change is tested on both, but I work on a Mac myself, so [tell me](https://github.com/Veer376/browser-sense/issues) if something is off there.
 
 ## Things to ask for
 
