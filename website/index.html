@@ -161,7 +161,7 @@
     <div class="wrap sense">
       <div class="intro">
         <h2>Ears that let it sleep</h2>
-        <p>Agents usually wait by looking again and again, and every look costs tokens. browser-sense leaves a small listener in the page instead. Your agent stops working, and the change itself wakes it up. That is Claude Code. In Codex the command waits instead.</p>
+        <p>Agents usually wait by looking again and again, and every look costs tokens. browser-sense leaves a small listener in the page instead. In Claude Code your agent stops working, and the change itself wakes it up. In Codex the command simply waits.</p>
       </div>
       <figure class="launch" id="film">
         <video class="film wide" width="1600" height="900" poster="media/film.jpg" muted loop playsinline controls preload="none" aria-label="The film. You sign up on a page, and your agent carries on by itself. Before, you had to tell it. It ends with: Give your agent ears.">
@@ -218,7 +218,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
         <li><b>You connect your Chrome</b><span>Add Microsoft's Playwright Extension and copy its token. Your agent opens the page and notices the copy.</span></li>
         <li><b>You say hello</b><span>A page opens. Write something there, and your agent wakes up and answers you.</span></li>
       </ol>
-      <p>You need a Mac, Google Chrome and Node.js 18 or newer. If something is missing, your agent will tell you.</p>
+      <p>You need a Mac, Google Chrome and Node.js 20 or newer. If something is missing, your agent will tell you.</p>
     </div>
   </section>
 
@@ -227,9 +227,9 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
       <h2>Good to know</h2>
       <dl>
         <div><dt>Does it use my logins?</dt><dd>Yes, once you have connected your Chrome. It works there in tabs of its own. If you would rather not, say “skip” during setup, and it uses a separate browser that knows nothing about you.</dd></div>
-        <div><dt>What does it put on my Mac?</dt><dd>About 80 MB in your own folders: Microsoft's Playwright CLI, a video encoder and a picture library. No admin rights, and nothing keeps running in the background. <a href="https://github.com/Veer376/browser-sense/blob/main/skills/browser-sense/references/setup.md#remove-it">How to remove it</a></dd></div>
-        <div><dt>What does it send?</dt><dd>Nothing. The skills installer counts installs without knowing who you are, and you can switch that off.</dd></div>
-        <div><dt>Is this not just Playwright?</dt><dd>It is built on Playwright CLI, and every one of its commands still works. browser-sense adds the setup, the listening, the pictures of movement, the chat where you can step in, and a separate session for each conversation.</dd></div>
+        <div><dt>What does it put on my Mac?</dt><dd>About 80 MB in your own folders: Microsoft's Playwright CLI, a video encoder and a picture library. No admin rights, and nothing keeps running once your agent has closed the browser. <a href="https://github.com/Veer376/browser-sense/blob/main/skills/browser-sense/references/setup.md#remove-it">How to remove it</a></dd></div>
+        <div><dt>What does it send?</dt><dd>browser-sense itself sends nothing. What your agent looks at goes to the company behind it, such as Anthropic or OpenAI, like everything else it reads. The skills installer counts installs without knowing who you are, and you can switch that off.</dd></div>
+        <div><dt>Is this not just Playwright?</dt><dd>It is built on Playwright CLI, and nearly all of its commands still work. browser-sense adds the setup, the listening, the pictures of movement, the chat where you can step in, and a separate session for each conversation.</dd></div>
       </dl>
     </div>
   </section>

@@ -37,7 +37,7 @@ REQUEST_URL = "https://github.com/Veer376/browser-sense/issues/new?template=idea
 EXTENSION_URL = (
     "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm"
 )
-MINIMUM_NODE = 18
+MINIMUM_NODE = 20
 PILLOW = "Pillow>=10,<13"
 DOWNLOAD_SECONDS = 300
 CHECK_SECONDS = 60
@@ -198,7 +198,7 @@ def check_computer(env: dict[str, str]) -> str | None:
 
 def check_node(env: dict[str, str]) -> str:
     node = shutil.which("node", path=env.get("PATH"))
-    advice = "Install Node.js 18 or newer from https://nodejs.org (or `brew install node`), then run setup again."
+    advice = "Install Node.js 20 or newer from https://nodejs.org (or `brew install node`), then run setup again."
     if not node or not shutil.which("npx", path=env.get("PATH")):
         raise SetupProblem(f"Node.js is missing. {advice}")
     version = subprocess.run([node, "--version"], text=True, capture_output=True, check=False).stdout.strip()

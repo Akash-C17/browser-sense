@@ -181,7 +181,7 @@ def _cli_base(env: dict[str, str]) -> list[str]:
     if not npx:
         raise PwError(
             "Neither playwright-cli nor npx is available. "
-            "Install Node.js 18 or newer (https://nodejs.org), then run `pw setup`."
+            "Install Node.js 20 or newer (https://nodejs.org), then run `pw setup`."
         )
     package = env.get("PW_PLAYWRIGHT_CLI_PACKAGE", DEFAULT_UPSTREAM_PACKAGE)
     return [npx, "--yes", "--package", package, "playwright-cli"]

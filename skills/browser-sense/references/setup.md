@@ -97,7 +97,7 @@ Then tell the person, in a few short lines:
 | What you see | What to do |
 |---|---|
 | `ran this command inside its sandbox` | Run the same command outside the sandbox. |
-| `Node.js is missing` or `too old` | **Ask**, then install Node.js 18 or newer (`brew install node`, or nodejs.org). |
+| `Node.js is missing` or `too old` | **Ask**, then install Node.js 20 or newer (`brew install node`, or nodejs.org). |
 | `Google Chrome is missing` | **Ask** the person to install it from google.com/chrome. |
 | `works on macOS for now` | It does not run on this system yet. Tell the person, and give them the link it prints. |
 | `python3` opens a window about developer tools | The person clicks Install there and waits for it to finish. |

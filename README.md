@@ -33,7 +33,7 @@ It takes about three minutes:
 2. You add Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) to your Chrome and copy its token. Your agent opens the page for you, and notices when you have copied it.
 3. A page opens in your browser. Say hello there, and your agent wakes up and answers.
 
-You need a Mac, Google Chrome and Node.js 18 or newer. If something is missing, your agent will tell you.
+You need a Mac, Google Chrome and Node.js 20 or newer. If something is missing, your agent will tell you.
 
 ## Things to ask for
 
@@ -86,11 +86,11 @@ Would you rather keep it out? Say "skip" during setup. Your agent then uses a se
 | Its video encoder | `~/Library/Caches/ms-playwright` | about 3 MB |
 | Pillow, which draws the contact sheets | `~/.local/share/browser-sense` | about 20 MB |
 
-No admin rights, no background service, no account. browser-sense sends nothing anywhere. The `skills` installer counts installs anonymously; put `DISABLE_TELEMETRY=1` in front of its command if you prefer not to be counted. [How to remove it all](skills/browser-sense/references/setup.md#remove-it)
+No admin rights, no background service, no account. browser-sense itself sends nothing anywhere. What your agent looks at goes to the company behind it, such as Anthropic or OpenAI, like everything else it reads. The `skills` installer counts installs anonymously; put `DISABLE_TELEMETRY=1` in front of its command if you prefer not to be counted. [How to remove it all](skills/browser-sense/references/setup.md#remove-it)
 
 ## Is this not just Playwright?
 
-It is built on [Playwright CLI](https://github.com/microsoft/playwright-cli) from Microsoft, and every one of its commands still works through `pw`. browser-sense adds the parts that were missing when I used it every day:
+It is built on [Playwright CLI](https://github.com/microsoft/playwright-cli) from Microsoft, and nearly all of its commands still work through `pw`. The few that reach into other sessions or steal your window's focus are switched off. browser-sense adds the parts that were missing when I used it every day:
 
 - one prompt instead of a setup guide, with a test that proves it works
 - listening for changes

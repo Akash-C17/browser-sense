@@ -13,7 +13,7 @@ Small, focused changes are the easiest to accept. For something bigger, open an 
 
 ## Run the tests
 
-You need macOS, Python 3.9 or newer, Node.js 18 or newer and Google Chrome. The tests for contact sheets also need Pillow (`python3 -m pip install Pillow`) and are skipped without it.
+You need macOS, Python 3.9 or newer, Node.js 20 or newer and Google Chrome. The tests for contact sheets also need Pillow (`python3 -m pip install Pillow`) and are skipped without it.
 
 ```bash
 python3 -m unittest discover -s tests

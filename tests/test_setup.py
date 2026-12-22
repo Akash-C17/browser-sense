@@ -176,8 +176,8 @@ class PrerequisiteTests(EmptyHome):
 
     def test_node_must_be_there_and_new_enough(self):
         self.assertEqual(setup.check_node(self.node("v22.3.0")), "v22.3.0")
-        with self.assertRaisesRegex(setup.SetupProblem, "too old .*v16"):
-            setup.check_node(self.node("v16.20.2"))
+        with self.assertRaisesRegex(setup.SetupProblem, "too old .*v18"):
+            setup.check_node(self.node("v18.20.8"))
         with self.assertRaisesRegex(setup.SetupProblem, "Node.js is missing"):
             setup.check_node({"PATH": str(self.home)})
 
