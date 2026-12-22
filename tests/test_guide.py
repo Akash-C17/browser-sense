@@ -13,6 +13,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from support import home
+
 SCRIPTS = Path(__file__).parents[1] / "skills/browser-sense/scripts"
 sys.path.insert(0, str(SCRIPTS))
 import pw  # noqa: E402
@@ -128,11 +130,11 @@ class MailTests(unittest.TestCase):
         self.assertEqual(self.printed(lambda: notes.say(["Seat", "14A 👋"], self.mail))[:2], (0, "Shown in the page.\n"))
         answers = list(self.mail.folder.glob("out-*.json"))
         self.assertEqual([json.loads(path.read_text(encoding="utf-8")) for path in answers], [{"text": "Seat 14A 👋"}])
-        self.assertEqual([oct(path.stat().st_mode & 0o777) for path in answers], ["0o600"])
+        self.assertEqual([oct(path.stat().st_mode & 0o777) for path in answers], ["0o666" if os.name == "nt" else "0o600"])
 
     def test_what_has_to_wait_for_a_note(self):
         self.put("in-1-a.json", {"text": "stop", "at": 1})
-        environment = {"HOME": str(self.root)}
+        environment = home(self.root)
         with mock.patch.object(pw, "_lock_root", return_value=self.root), \
                 mock.patch.object(pw, "command_lock", lambda *_: contextlib.nullcontext()):
             for command in ("click", "goto", "open", "replace", "run-code", "close", "press"):
@@ -145,7 +147,7 @@ class MailTests(unittest.TestCase):
                 self.fail("it clicked before the agent read the note")
 
     def test_a_command_that_was_stopped_says_how_far_it_got(self):
-        environment = {"HOME": str(self.root)}
+        environment = home(self.root)
         with mock.patch.object(pw, "_lock_root", return_value=self.root), \
                 mock.patch.object(pw, "command_lock", lambda *_: contextlib.nullcontext()):
             for steps, state in ((0, "Not done"), (3, "Stopped halfway")):

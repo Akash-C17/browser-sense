@@ -18,6 +18,8 @@ import time
 import uuid
 from pathlib import Path
 
+import pw_system as system
+
 EXIT_NOTE_FIRST = 4
 SAY_LIMIT = 400
 EARLIER = 5  # notes that `pw notes` can repeat
@@ -44,24 +46,12 @@ class Mail:
 
     def _write(self, name: str, content: dict) -> None:
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        temporary = self.folder / f".{uuid.uuid4().hex}.tmp"
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            json.dump(content, file, ensure_ascii=False)
-        temporary.replace(self.folder / name)
+        system.write_private(self.folder / name, json.dumps(content, ensure_ascii=False))
 
     def on_screen(self) -> bool:
         """Whether a browser shows the chat right now."""
         process = self._read(self.folder / "browser.json").get("pid")
-        if not isinstance(process, int) or process <= 0:
-            return False
-        try:
-            os.kill(process, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            pass
-        return True
+        return isinstance(process, int) and process > 0 and system.running(process)
 
     def _notes(self, kind: str) -> list[tuple[Path, dict]]:
         try:
@@ -87,7 +77,7 @@ class Mail:
         print(json.dumps({"status": "note", "notes": notes}, ensure_ascii=False), flush=True)
         for path, _note in unread:
             with contextlib.suppress(OSError):
-                path.replace(self.folder / f"read{path.name[2:]}")
+                system.replace(path, self.folder / f"read{path.name[2:]}")
         for path, _note in self._notes("read")[:-EARLIER]:
             path.unlink(missing_ok=True)
         return True

@@ -3,16 +3,9 @@
 
 from __future__ import annotations
 
-import sys
-
-if sys.platform == "win32":  # before the imports that only exist on macOS and Linux
-    raise SystemExit("browser-sense works on macOS for now. To ask for Windows: "
-                     "https://github.com/Veer376/browser-sense/issues/new?template=idea.yml")
-
 import argparse
 import contextlib
 import datetime as dt
-import fcntl
 import hashlib
 import json
 import math
@@ -23,6 +16,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -33,9 +27,9 @@ import pw_diagnostics as diagnostics
 import pw_listen as listen
 import pw_notes as notes
 import pw_setup as setup
+import pw_system as system
 
 UPSTREAM_REPOSITORY = "https://github.com/microsoft/playwright-cli"
-DEFAULT_UPSTREAM_PACKAGE = "@playwright/cli@0.1.19"
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 EXTENSION_INSTALL_URL = (
     "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm"
@@ -165,26 +159,31 @@ def translate_alias(args: list[str]) -> list[str]:
     return result
 
 
-def _cli_base(env: dict[str, str]) -> list[str]:
+def _cli_base(env: dict[str, str], install: bool = True) -> list[str]:
+    """How to start Playwright CLI: the tested version, in a folder of our own."""
     override = env.get("PW_PLAYWRIGHT_CLI")
     if override:
-        command = shlex.split(override)
+        command = shlex.split(override.replace("\\", "/") if system.WINDOWS else override)
         if not command:
             raise PwError("PW_PLAYWRIGHT_CLI is empty.")
         if not shutil.which(command[0]) and not Path(command[0]).is_file():
             raise PwError(f"Configured Playwright CLI was not found: {command[0]}")
         return command
-    installed = shutil.which("playwright-cli")
-    if installed:
-        return [installed]
-    npx = shutil.which("npx")
-    if not npx:
-        raise PwError(
-            "Neither playwright-cli nor npx is available. "
-            "Install Node.js 20 or newer (https://nodejs.org), then run `pw setup`."
-        )
-    package = env.get("PW_PLAYWRIGHT_CLI_PACKAGE", DEFAULT_UPSTREAM_PACKAGE)
-    return [npx, "--yes", "--package", package, "playwright-cli"]
+    node = shutil.which("node", path=env.get("PATH"))
+    if not node:
+        raise PwError("Node.js is missing. Install version 20 or newer (https://nodejs.org), then run `pw setup`.")
+    # Without npx, which takes longer than the command itself, and which Windows runs through a shell.
+    program = setup.cli_program()
+    if not program.is_file():
+        if not install:
+            raise PwError("Playwright CLI is not installed yet.")
+        with system.locked(_lock_root() / "install.lock"):
+            if not program.is_file():
+                try:
+                    setup.install_cli(env)
+                except setup.SetupProblem as exc:
+                    raise PwError(str(exc)) from exc
+    return [node, str(program)]
 
 
 def _read_token(path: Path) -> str:
@@ -238,8 +237,14 @@ def prepared_environment(source: dict[str, str] | None = None) -> dict[str, str]
         # Own-browser mode must never depend on or pass personal Chrome pairing.
         env.pop("PLAYWRIGHT_MCP_EXTENSION_TOKEN", None)
         env.pop("PLAYWRIGHT_MCP_EXTENSION_TOKEN_FILE", None)
-    env.setdefault("PWTEST_SOCKETS_DIR", f"/tmp/playwright-cli-{os.getuid()}")
-    Path(env["PWTEST_SOCKETS_DIR"]).mkdir(parents=True, exist_ok=True)
+    if not system.WINDOWS:  # which has pipes with a name instead
+        # The name of a socket must stay short, and the usual temporary folder of a Mac is not.
+        env.setdefault("PWTEST_SOCKETS_DIR", f"/tmp/playwright-cli-{os.getuid()}")
+        sockets = Path(env["PWTEST_SOCKETS_DIR"])
+        sockets.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if sockets.stat().st_uid != os.getuid():
+            raise PwError(f"{sockets} belongs to somebody else on this computer. "
+                          "Set PWTEST_SOCKETS_DIR to a folder of your own.")
 
     direct_token = env.get("PLAYWRIGHT_MCP_EXTENSION_TOKEN")
     if direct_token and not TOKEN_RE.fullmatch(direct_token):
@@ -256,10 +261,10 @@ def prepared_environment(source: dict[str, str] | None = None) -> dict[str, str]
                 Path(token_file_value).expanduser()
             )
 
-    if sys.platform == "darwin" and not env.get("PLAYWRIGHT_MCP_EXECUTABLE_PATH"):
-        chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-        if chrome.is_file() and os.access(chrome, os.X_OK):
-            env["PLAYWRIGHT_MCP_EXECUTABLE_PATH"] = str(chrome)
+    if not env.get("PLAYWRIGHT_MCP_EXECUTABLE_PATH"):
+        chrome = system.chrome(env)
+        if chrome:
+            env["PLAYWRIGHT_MCP_EXECUTABLE_PATH"] = chrome
     env.setdefault("NO_UPDATE_NOTIFIER", "1")
     return env
 
@@ -273,15 +278,12 @@ def _lock_root() -> Path:
 @contextlib.contextmanager
 def command_lock(session: str, command: str, env: dict[str, str]):
     root = _lock_root()
-    with (root / "global.lock").open("a+") as global_file:
-        global_mode = fcntl.LOCK_EX if command in GLOBAL_MUTATIONS else fcntl.LOCK_SH
-        fcntl.flock(global_file.fileno(), global_mode)
+    with system.locked(root / "global.lock", shared=command not in GLOBAL_MUTATIONS):
         if command in GLOBAL_COMMANDS:
             yield
             return
-        with (root / f"{session}.lock").open("a+") as session_file:
-            started = time.monotonic()
-            fcntl.flock(session_file.fileno(), fcntl.LOCK_EX)
+        started = time.monotonic()
+        with system.locked(root / f"{session}.lock"):
             diagnostics.step("session_lock", time.monotonic() - started)
             _claim_session(root, session, env)
             yield
@@ -307,12 +309,7 @@ def _claim_session(root: Path, session: str, env: dict[str, str]) -> None:
         raise PwError(f"Session {session!r} is already running without ownership data. "
                       "Ownership must be verified before reuse; report this conflict instead of "
                       "creating a replacement session.")
-    temporary = owner_file.with_suffix(f".{uuid.uuid4().hex}.tmp")
-    try:
-        temporary.write_text(json.dumps({"version": 1, "owner": fingerprint}))
-        temporary.replace(owner_file)
-    finally:
-        temporary.unlink(missing_ok=True)
+    system.write_private(owner_file, json.dumps({"version": 1, "owner": fingerprint}))
 
 
 def _command(args: list[str]) -> str:
@@ -360,7 +357,7 @@ def run_upstream(
     try:
         if timeout is None:
             result = subprocess.run(
-                command, env=env, text=True, capture_output=capture, check=False
+                command, env=env, **system.TEXT, capture_output=capture, check=False
             )
         else:
             result = _run_bounded(command, env, capture, timeout)
@@ -376,13 +373,13 @@ def _run_bounded(
 ) -> subprocess.CompletedProcess[str]:
     """subprocess.run with a timeout that also stops everything the command started.
 
-    subprocess.run would SIGKILL only npx, leaving Playwright CLI and the background
-    process it is starting (for example, one waiting for the Chrome extension) running.
+    subprocess.run would SIGKILL only Playwright CLI and leave the background process
+    it is starting (for example, one waiting for the Chrome extension) running.
     The command stays in pw's process group, so an agent harness that stops pw's
     group still reaches it.
     """
     pipe = subprocess.PIPE if capture else None
-    process = subprocess.Popen(command, env=env, text=True, stdout=pipe, stderr=pipe)
+    process = subprocess.Popen(command, env=env, **system.TEXT, stdout=pipe, stderr=pipe)
     try:
         stdout, stderr = process.communicate(timeout=timeout)
     except BaseException:
@@ -391,33 +388,12 @@ def _run_bounded(
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
-def _descendants(pid: int) -> list[int]:
-    try:
-        table = subprocess.run(
-            ["ps", "-A", "-o", "pid=,ppid="], text=True, capture_output=True, check=False
-        ).stdout
-    except OSError:
-        return []
-    children: dict[int, list[int]] = {}
-    for line in table.splitlines():
-        fields = line.split()
-        if len(fields) == 2 and fields[0].isdigit() and fields[1].isdigit():
-            children.setdefault(int(fields[1]), []).append(int(fields[0]))
-    found: list[int] = []
-    pending = [pid]
-    while pending:
-        for child in children.get(pending.pop(), []):
-            found.append(child)
-            pending.append(child)
-    return found
-
-
 def _stop_process_tree(process: subprocess.Popen[str]) -> None:
     """SIGTERM the command and its descendants (Playwright CLI forwards it), then SIGKILL."""
-    others = _descendants(process.pid)
-    for sig in (signal.SIGTERM, signal.SIGKILL):
+    others = system.descendants(process.pid)
+    for sig in (signal.SIGTERM, getattr(signal, "SIGKILL", signal.SIGTERM)):  # on Windows both simply end it
         for pid in [process.pid, *others]:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
+            with contextlib.suppress(OSError):
                 os.kill(pid, sig)
         try:
             process.communicate(timeout=5)
@@ -425,21 +401,11 @@ def _stop_process_tree(process: subprocess.Popen[str]) -> None:
             continue
         deadline = time.monotonic() + 5
         while others and time.monotonic() < deadline:
-            others = [pid for pid in others if _running(pid)]
+            others = [pid for pid in others if system.running(pid)]
             if others:
                 time.sleep(0.1)
         if not others:
             return
-
-
-def _running(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 def _attach_timeout(env: dict[str, str]) -> float:
@@ -817,11 +783,7 @@ def _mail(session: str) -> notes.Mail:
 
 def _refuse_busy_profile(folder: Path) -> None:
     """Chrome opens a profile folder once at a time; upstream would only print a crash."""
-    try:
-        holder = os.readlink(folder / "SingletonLock").rpartition("-")[2]
-    except OSError:
-        return
-    if holder.isdigit() and _running(int(holder)):
+    if system.profile_in_use(folder):
         raise PwError(
             f"The browser folder {folder} is already open, probably in another conversation. "
             "Close it there with `pw close`, or open a different folder."
@@ -1361,16 +1323,6 @@ def observe(raw_args: list[str], session: str, env: dict[str, str]) -> int:
     return 0 if manifest["status"] == "complete" else 1
 
 
-def launcher_matches_adapter(launcher: str | None, adapter: Path | None = None) -> bool:
-    """Whether a command on PATH actually invokes this installed skill copy."""
-    if not launcher:
-        return False
-    try:
-        return Path(launcher).resolve(strict=True) == (adapter or Path(__file__)).resolve(strict=True)
-    except OSError:
-        return False
-
-
 def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int:
     parser = argparse.ArgumentParser(
         prog="pw doctor", description="Check the local Playwright adapter environment."
@@ -1390,10 +1342,10 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
         errors.append(str(exc))
 
     try:
-        cli = _cli_base(env)
+        cli = _cli_base(env, install=False)
         checks["command"] = cli
         version = subprocess.run(
-            [*cli, "--version"], env=env, text=True, capture_output=True, check=False
+            [*cli, "--version"], env=env, **system.TEXT, capture_output=True, check=False
         )
         if version.returncode:
             errors.append(
@@ -1406,10 +1358,8 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
 
     executable = env.get("PLAYWRIGHT_MCP_EXECUTABLE_PATH")
     checks["browserExecutable"] = executable
-    if sys.platform == "darwin" and (
-        not executable or not os.access(executable, os.X_OK)
-    ):
-        errors.append("The configured browser executable is missing or not executable.")
+    if not executable or not os.access(executable, os.X_OK):
+        errors.append("Google Chrome is missing, or the configured browser cannot be started.")
 
     checks["browserMode"] = env.get("PW_BROWSER_MODE", "standalone")
     if checks["browserMode"] != "standalone":
@@ -1432,7 +1382,7 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
         if token_file.is_file():
             mode = stat.S_IMODE(token_file.stat().st_mode)
             checks["extensionTokenFileMode"] = f"{mode:04o}"
-            if mode & 0o077:
+            if mode & 0o077 and not system.WINDOWS:  # there the folder protects it
                 warnings.append(
                     "The extension token file is readable by other users or groups."
                 )
@@ -1449,7 +1399,7 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
 
     launcher = shutil.which("pw")
     checks["launcher"] = launcher
-    checks["launcherMatchesSkill"] = launcher_matches_adapter(launcher)
+    checks["launcherMatchesSkill"] = bool(launcher) and setup.is_ours(Path(launcher))
     checks["callItAs"] = "pw" if checks["launcherMatchesSkill"] else setup.linked_command()
     if not checks["callItAs"]:
         warnings.append("The command `pw` is not linked to this skill yet.")
@@ -1784,4 +1734,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    system.speak_utf8()
     raise SystemExit(main())

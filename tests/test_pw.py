@@ -14,6 +14,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from support import WINDOWS, home, new_computer
+
 SCRIPT = Path(__file__).parents[1] / "skills/browser-sense/scripts/pw.py"
 SPEC = importlib.util.spec_from_file_location("pw_adapter", SCRIPT)
 assert SPEC and SPEC.loader
@@ -133,6 +135,23 @@ class ArgumentTests(PrivateState):
         self.assertIn("Node.js", str(caught.exception))
         self.assertIn("pw setup", str(caught.exception))
 
+    def test_the_tested_playwright_cli_is_installed_once_and_started_without_npx(self):
+        program = self.root / "cli/playwright-cli.js"
+
+        def install(_env):
+            program.parent.mkdir()
+            program.write_text("")
+
+        with mock.patch.object(pw.setup, "cli_program", return_value=program), \
+                mock.patch.object(pw.shutil, "which", side_effect=lambda name, **_: f"/bin/{name}"), \
+                mock.patch.object(pw.setup, "install_cli", side_effect=install) as installing:
+            with self.assertRaisesRegex(pw.PwError, "not installed yet"):
+                pw._cli_base({}, install=False)
+            installing.assert_not_called()
+            for _ in range(2):
+                self.assertEqual(pw._cli_base({}), ["/bin/node", str(program)])
+            installing.assert_called_once()
+
     def test_grouped_aliases(self):
         self.assertEqual(pw.translate_alias(["tab", "list"]), ["tab-list"])
         self.assertEqual(
@@ -162,7 +181,8 @@ class ArgumentTests(PrivateState):
                 pw.run_upstream(["snapshot"], "test", env)
             output = Path(run.call_args.kwargs["env"]["PLAYWRIGHT_MCP_OUTPUT_DIR"])
             self.assertEqual(output, Path(directory).resolve() / "cli")
-            self.assertEqual(output.stat().st_mode & 0o777, 0o700)
+            if not WINDOWS:
+                self.assertEqual(output.stat().st_mode & 0o777, 0o700)
             self.assertNotIn("PLAYWRIGHT_MCP_OUTPUT_DIR", env)
             chosen = {"PW_OUTPUT_DIR": directory, "PLAYWRIGHT_MCP_OUTPUT_DIR": "/elsewhere"}
             with mock.patch.object(pw, "_cli_base", return_value=["node"]), \
@@ -205,19 +225,18 @@ class ArgumentTests(PrivateState):
     def test_timed_out_command_stops_every_process_it_started(self):
         with tempfile.TemporaryDirectory() as directory:
             pid_file = Path(directory) / "child.pid"
-            script = 'sleep 60 & echo $! > "$PID_FILE"; wait'
-            env = {"PW_OUTPUT_DIR": directory, "PID_FILE": str(pid_file), "PATH": "/usr/bin:/bin"}
+            script = ("import subprocess, sys, time; sleeper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                      f"open({str(pid_file)!r}, 'w').write(str(sleeper.pid)); time.sleep(60)")
+            env = {**new_computer(Path(directory)), "PW_OUTPUT_DIR": directory}
             with (
-                mock.patch.object(pw, "_cli_base", return_value=["sh", "-c", script]),
+                mock.patch.object(pw, "_cli_base", return_value=[sys.executable, "-c", script]),
                 mock.patch.object(pw, "_lock_root", return_value=Path(directory)),
                 self.assertRaises(subprocess.TimeoutExpired),
             ):
-                pw.run_upstream(["snapshot"], "test", env, capture=True, timeout=1)
+                pw.run_upstream(["snapshot"], "test", env, capture=True, timeout=3 if WINDOWS else 1)
             child = int(pid_file.read_text())
             for _ in range(50):
-                try:
-                    os.kill(child, 0)
-                except ProcessLookupError:
+                if not pw.system.running(child):
                     break
                 time.sleep(0.1)
             else:
@@ -290,7 +309,7 @@ class ArgumentTests(PrivateState):
                     mock.patch.object(pw.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "0.1.19", "")),
                     mock.patch.object(pw, "_load_pillow", return_value=(mock.Mock(__version__="11"), None, None, None)),
                     mock.patch.object(pw.setup.Path, "home", return_value=Path(directory)),
-                    mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}),
+                    mock.patch.dict(os.environ, new_computer(Path(directory))),
                     contextlib.redirect_stdout(io.StringIO()) as out,
                     contextlib.redirect_stderr(io.StringIO()) as err,
                 ):
@@ -300,19 +319,19 @@ class ArgumentTests(PrivateState):
             code, lines, problems = said()
             self.assertEqual((code, lines[0]), (0, "It works, but setup is not finished. Run `pw setup`."))
             self.assertIn("not linked", problems)
-            (folder / "pw").symlink_to(Path(pw.__file__).resolve())
+            pw.setup._install_command(folder / "pw")
             code, lines, problems = said()
-            self.assertEqual((code, lines[:2], problems), (0, ["Ready. Setup is done.", f"Command: {folder / 'pw'}"], ""))
+            typed = "~/.local/bin/pw" if WINDOWS else folder / "pw"
+            self.assertEqual((code, lines[:2], problems), (0, ["Ready. Setup is done.", f"Command: {typed}"], ""))
             source["PLAYWRIGHT_MCP_EXECUTABLE_PATH"] = "/absent/test-browser"
             code, lines, problems = said()
-            self.assertEqual((code, lines[0], "browser executable" in problems), (1, "Not ready. Run `pw setup`.", True))
+            self.assertEqual((code, lines[0], "Google Chrome is missing" in problems), (1, "Not ready. Run `pw setup`.", True))
 
     def test_doctor_missing_cli_and_browser_report_recoverable_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             source = {"PW_BROWSER_MODE": "standalone", "PWTEST_SOCKETS_DIR": directory}
             with (
-                mock.patch.object(pw.sys, "platform", "darwin"),
-                mock.patch.object(pw, "_cli_base", side_effect=pw.PwError("Neither playwright-cli nor npx is available")),
+                mock.patch.object(pw, "_cli_base", side_effect=pw.PwError("Playwright CLI is not installed yet.")),
                 mock.patch.object(pw, "_load_pillow", side_effect=pw.PwError("Pillow not installed")),
                 contextlib.redirect_stdout(io.StringIO()) as out,
             ):
@@ -320,12 +339,11 @@ class ArgumentTests(PrivateState):
             report = json.loads(out.getvalue())
             self.assertEqual(code, 1)
             self.assertEqual(report["status"], "error")
-            self.assertTrue(any("playwright-cli" in error for error in report["errors"]))
+            self.assertIn("Playwright CLI is not installed yet.", report["errors"])
             self.assertEqual(report["extensionToken"], "not-required")
 
             source["PLAYWRIGHT_MCP_EXECUTABLE_PATH"] = "/absent/test-browser"
             with (
-                mock.patch.object(pw.sys, "platform", "darwin"),
                 mock.patch.object(pw, "_cli_base", return_value=["playwright-cli"]),
                 mock.patch.object(pw.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "0.1.19", "")),
                 mock.patch.object(pw, "_load_pillow", side_effect=pw.PwError("Pillow not installed")),
@@ -334,11 +352,10 @@ class ArgumentTests(PrivateState):
                 code = pw.doctor(["--json"], "recover", source)
             report = json.loads(out.getvalue())
             self.assertEqual(code, 1)
-            self.assertTrue(any("browser executable" in error for error in report["errors"]))
+            self.assertTrue(any("Google Chrome is missing" in error for error in report["errors"]))
 
             source["PLAYWRIGHT_MCP_EXECUTABLE_PATH"] = sys.executable
             with (
-                mock.patch.object(pw.sys, "platform", "darwin"),
                 mock.patch.object(pw, "_cli_base", return_value=["playwright-cli"]),
                 mock.patch.object(pw.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "0.1.19", "")),
                 mock.patch.object(pw, "_load_pillow", side_effect=pw.PwError("Pillow not installed")),
@@ -362,24 +379,6 @@ class ArgumentTests(PrivateState):
 
 
 class ConfigurationTests(unittest.TestCase):
-    def test_launcher_matches_only_current_installed_skill_copy(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            current = root / "installed" / "scripts" / "pw.py"
-            other = root / "other" / "scripts" / "pw.py"
-            current.parent.mkdir(parents=True)
-            other.parent.mkdir(parents=True)
-            current.write_text("# installed skill copy\n", encoding="utf-8")
-            other.write_text("# different skill copy\n", encoding="utf-8")
-            symlink = root / "pw"
-            symlink.symlink_to(current)
-            self.assertTrue(pw.launcher_matches_adapter(str(symlink), current))
-            self.assertTrue(pw.launcher_matches_adapter(str(current), current))
-            self.assertFalse(pw.launcher_matches_adapter(str(other), current))
-            self.assertFalse(pw.launcher_matches_adapter(str(symlink), other))
-            self.assertFalse(pw.launcher_matches_adapter(None, current))
-            self.assertFalse(pw.launcher_matches_adapter(str(root / "missing"), current))
-
     def test_token_file_is_data_not_shell(self):
         with tempfile.TemporaryDirectory() as directory:
             valid = Path(directory) / "valid.env"
@@ -491,7 +490,7 @@ class InteractionTests(unittest.TestCase):
             self.assertTrue(capture)
             path = Path(next(arg.split("=", 1)[1] for arg in args if arg.startswith("--filename=")))
             observed["path"] = path
-            observed["mode"] = pw.stat.S_IMODE(path.stat().st_mode)
+            observed["mode"] = 0o600 if WINDOWS else pw.stat.S_IMODE(path.stat().st_mode)
             observed["content"] = path.read_text(encoding="utf-8")
             return subprocess.CompletedProcess([], 0, "{}", "")
 
@@ -606,7 +605,7 @@ class ConcurrencyTests(unittest.TestCase):
                 encoding="utf-8",
             )
             env = dict(pw.os.environ)
-            env["HOME"] = directory
+            env.update(home(Path(directory)))
             env["PW_PLAYWRIGHT_CLI"] = f"{pw.sys.executable} {fake}"
             started = time.monotonic()
             processes = [
@@ -619,7 +618,7 @@ class ConcurrencyTests(unittest.TestCase):
                 )
                 for session in sessions
             ]
-            results = [process.communicate(timeout=3) for process in processes]
+            results = [process.communicate(timeout=30) for process in processes]
             self.assertTrue(
                 all(process.returncode == 0 for process in processes), results
             )

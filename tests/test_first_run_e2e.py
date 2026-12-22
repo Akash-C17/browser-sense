@@ -15,12 +15,13 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
+
+import support
 
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = ROOT / "skills/browser-sense/scripts/pw.py"
@@ -36,17 +37,17 @@ class QuietHandler(SimpleHTTPRequestHandler):
 @unittest.skipUnless(E2E, "Live browser test: python3 scripts/e2e.py")
 class FirstRunE2E(unittest.TestCase):
     def setUp(self):
-        scratch = tempfile.TemporaryDirectory(prefix="bs-first-")
+        scratch = support.Scratch("bs-first-")
         self.addCleanup(scratch.cleanup)
-        sockets = tempfile.TemporaryDirectory(prefix="bs-sock-", dir="/tmp")
+        sockets = support.sockets()
         self.addCleanup(sockets.cleanup)
         self.root = Path(scratch.name).resolve()
         self.home = self.root / "home"
         self.home.mkdir()
-        self.env = {key: value for key, value in os.environ.items() if not key.startswith(PERSONAL)}
+        cli = shlex.join(support.playwright_cli())
+        self.env = {key: value for key, value in support.as_a_person(dict(os.environ)).items() if not key.startswith(PERSONAL)}
         self.env.update(
-            HOME=str(self.home), PWTEST_SOCKETS_DIR=sockets.name, PW_OUTPUT_DIR=str(self.root / "out"),
-            npm_config_cache=os.environ.get("npm_config_cache", str(Path.home() / ".npm")),
+            support.home(self.home), PWTEST_SOCKETS_DIR=sockets.name, PW_OUTPUT_DIR=str(self.root / "out"), PW_PLAYWRIGHT_CLI=cli,
             CLAUDE_CODE_SESSION_ID=str(uuid4()), DISABLE_TELEMETRY="1", PYTHONDONTWRITEBYTECODE="1",
         )
 
@@ -60,7 +61,7 @@ class FirstRunE2E(unittest.TestCase):
 
     def pw(self, *args: str, code: int | None = 0, command=(sys.executable, str(ADAPTER)), **env: str) -> str:
         result = subprocess.run(
-            [*command, *args], env={**self.env, **env}, cwd=self.root, text=True,
+            [*command, *args], env={**self.env, **env}, cwd=self.root, encoding="utf-8",
             capture_output=True, timeout=150, check=False,
         )
         if code is not None:
@@ -77,15 +78,17 @@ class FirstRunE2E(unittest.TestCase):
         # Install only what a fresh clone would contain.
         clone = self.root / "browser-sense"
         shutil.copytree(ROOT / "skills", clone / "skills", ignore=shutil.ignore_patterns("__pycache__"))
-        command = shlex.split(prompt.replace("Veer376/browser-sense", str(clone)))
-        result = subprocess.run(command, env=self.env, cwd=self.root, text=True, capture_output=True, timeout=150)
+        command = shlex.split(prompt.replace("Veer376/browser-sense", clone.as_posix()))
+        command[0] = shutil.which(command[0])
+        self.env.pop("PW_PLAYWRIGHT_CLI")  # this person has nothing yet
+        result = subprocess.run(command, env=self.env, cwd=self.root, encoding="utf-8", capture_output=True, timeout=150)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         skill = self.home / ".agents/skills/browser-sense"
         for path in ("SKILL.md", "references/setup.md", "scripts/pw.py", "assets/icon.svg"):
             self.assertTrue((skill / path).is_file(), path)
         self.assertEqual((self.home / ".claude/skills/browser-sense").resolve(), skill.resolve())
-        self.assertEqual(sorted(path.name for path in self.home.iterdir() if path.is_dir()), [".agents", ".claude"],
-                         "the installer made folders for agents this person does not use")
+        self.assertEqual(sorted(path.name for path in self.home.iterdir() if path.is_dir() and path.name not in ("AppData", ".npm")),
+                         [".agents", ".claude"], "the installer made folders for agents this person does not use")
 
         installed = (sys.executable, str(skill / "scripts/pw.py"))
         report = json.loads(self.pw("setup", "--json", command=installed))
@@ -93,7 +96,8 @@ class FirstRunE2E(unittest.TestCase):
         self.assertEqual({step["status"] for step in report["steps"]}, {"ok"}, report["steps"])
         self.assertEqual([step["name"] for step in report["steps"]][-3:], ["Hands", "Ears", "Eyes"])
 
-        again = json.loads(self.pw("setup", "--json", command=(report["command"],)))
+        command = report["command"].replace("~", str(self.home)) + (".exe" if support.WINDOWS else "")
+        again = json.loads(self.pw("setup", "--json", command=(command,)))
         details = {step["name"]: step["detail"] for step in again["steps"]}
         self.assertEqual(again["status"], "ready")
         self.assertIn("already there", details["Command"])

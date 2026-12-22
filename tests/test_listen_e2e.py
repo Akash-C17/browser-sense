@@ -14,13 +14,14 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import unittest
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
+
+import support
 
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = ROOT / "skills/browser-sense/scripts/pw.py"
@@ -42,21 +43,21 @@ class LiveSession:
     """One isolated standalone browser session driven through the real adapter."""
 
     def __init__(self, prefix: str):
-        self.scratch = tempfile.TemporaryDirectory(prefix=prefix, dir=os.environ.get("BROWSER_SENSE_E2E_SCRATCH"))
-        self.sockets = tempfile.TemporaryDirectory(prefix="bs-sock-", dir="/tmp")
+        self.scratch = support.Scratch(prefix, os.environ.get("BROWSER_SENSE_E2E_SCRATCH"))
+        self.sockets = support.sockets()
+        support.playwright_cli()
         root = Path(self.scratch.name)
         home = root / "home"
         home.mkdir()
         self.output = root / "captures"
         self.cwd = root
-        env = os.environ.copy()
+        env = support.as_a_person(dict(os.environ))
         for key in ("LOCAL_SYSTEM_CONVERSATION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID",
                     "CLAUDE_CODE_SESSION_ID", "PLAYWRIGHT_CLI_SESSION", "PLAYWRIGHT_MCP_EXTENSION_TOKEN",
                     "PLAYWRIGHT_MCP_EXTENSION_TOKEN_FILE"):
             env.pop(key, None)
         env.update({
-            "HOME": str(home),
-            "npm_config_cache": os.environ.get("npm_config_cache", str(Path.home() / ".npm")),
+            **support.home(home),
             "PWTEST_SOCKETS_DIR": self.sockets.name,
             "PW_OUTPUT_DIR": str(self.output),
             "PW_BROWSER_MODE": "standalone",
@@ -77,11 +78,11 @@ class LiveSession:
         return [sys.executable, str(ADAPTER), f"--session={self.session}", *args]
 
     def run(self, *args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(self.command(*args), env=self.env, text=True, cwd=self.cwd,
+        return subprocess.run(self.command(*args), env=self.env, encoding="utf-8", cwd=self.cwd,
                               capture_output=True, timeout=timeout, check=False)
 
     def spawn(self, *args: str) -> subprocess.Popen[str]:
-        return subprocess.Popen(self.command(*args), env=self.env, text=True, cwd=self.cwd,
+        return subprocess.Popen(self.command(*args), env=self.env, encoding="utf-8", cwd=self.cwd,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def close(self) -> None:
@@ -577,7 +578,8 @@ class ListenE2E(unittest.TestCase):
         self.ok("snapshot")
         self.assertFalse((self.live.cwd / ".playwright-cli").exists())
         private = self.live.output / "cli"
-        self.assertEqual(private.stat().st_mode & 0o777, 0o700)
+        if not support.WINDOWS:
+            self.assertEqual(private.stat().st_mode & 0o777, 0o700)
         self.assertTrue(any(path.suffix == ".yml" for path in private.iterdir()))
 
 

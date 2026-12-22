@@ -13,10 +13,10 @@ import time
 import unittest
 from pathlib import Path
 
+import support
 from test_listen_e2e import E2E, LiveSession, last_json
 
 PERSON = (Path(__file__).parent / "person.js").read_text(encoding="utf-8")
-CLI = ["npx", "--yes", "--package", "@playwright/cli@0.1.19", "playwright-cli"]
 
 
 @unittest.skipUnless(E2E, "Opt-in browser E2E (BROWSER_SENSE_E2E=1)")
@@ -58,8 +58,8 @@ class GuideE2E(unittest.TestCase):
         page = "current" if tab is None else f"current.context().pages()[{tab}]"
         script.write_text(f"async current => {{\nconst page = {page};\n{PERSON}\n{steps}\n}}", encoding="utf-8")
         result = subprocess.run(
-            [*CLI, f"--session={self.live.session}", "--raw", "run-code", f"--filename={script}"],
-            env=self.live.env, cwd=self.live.cwd, text=True, capture_output=True, timeout=60, check=False)
+            [*support.playwright_cli(), f"--session={self.live.session}", "--raw", "run-code", f"--filename={script}"],
+            env=self.live.env, cwd=self.live.cwd, encoding="utf-8", capture_output=True, timeout=60, check=False)
         self.assertEqual(result.returncode, 0, result.stdout[-800:] + result.stderr[-800:])
         return json.loads(result.stdout) if result.stdout.strip() else None
 

@@ -47,7 +47,8 @@ page.emit('crash'); page.emit('close'); browser.emit('disconnected'); context.em
             self.assertEqual(events[4]['code'], 1006)
             self.assertEqual([event['event'] for event in events[-4:]],
                              ['page_crashed', 'page_closed', 'browser_disconnected', 'context_closed'])
-            self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+            if os.name != 'nt':
+                self.assertEqual(file.stat().st_mode & 0o777, 0o600)
 
     def test_retention_and_logging_failure(self):
         with tempfile.TemporaryDirectory() as directory:

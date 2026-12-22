@@ -46,7 +46,8 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(record['session_source'], 'explicit')
         self.assertEqual(record['steps'][-1]['error'], 'timeout')
         self.assertEqual(record['steps'][0]['command'], 'session_lock')
-        self.assertEqual(files[0].stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual(files[0].stat().st_mode & 0o777, 0o600)
 
     def test_prebrowser_errors_and_diagnose_need_no_browser(self):
         with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(pw, 'run_upstream') as browser, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):

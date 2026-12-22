@@ -12,7 +12,6 @@ import argparse
 import datetime as dt
 import json
 import math
-import os
 import re
 import sys
 import time
@@ -21,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, ContextManager
 
+import pw_system as system
 from pw_notes import LOOK_SECONDS, Mail
 
 KINDS = ("added", "removed", "text", "attr")
@@ -199,17 +199,6 @@ def _state_dir(root: Path) -> Path:
     return path
 
 
-def _write_json(path: Path, payload: object) -> None:
-    temporary = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
-    try:
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle)
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def _registry_path(root: Path, session: str) -> Path:
     return _state_dir(root) / f"{session}.json"
 
@@ -231,7 +220,7 @@ def save_registry(root: Path, session: str, listeners: dict[str, dict]) -> None:
     if not listeners:
         path.unlink(missing_ok=True)
         return
-    _write_json(path, {"version": 1, "listeners": listeners})
+    system.write_private(path, json.dumps({"version": 1, "listeners": listeners}))
 
 
 def _actions_path(root: Path, session: str) -> Path:
@@ -245,7 +234,7 @@ def record_action(root: Path, session: str, started: float, ended: float, silent
     path = _actions_path(root, session)
     windows = load_actions(root, session)
     windows.append([int(started * 1000), int(ended * 1000), *([1] if silent else [])])
-    _write_json(path, windows[-ACTION_WINDOWS:])
+    system.write_private(path, json.dumps(windows[-ACTION_WINDOWS:]))
 
 
 def load_actions(root: Path, session: str) -> list[list[int]]:

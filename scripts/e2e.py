@@ -32,7 +32,7 @@ def names(suite: unittest.TestSuite) -> list[str]:
 def run(group: list[str]) -> tuple[bool, float, str]:
     started = time.monotonic()
     result = subprocess.run(
-        [sys.executable, "-m", "unittest", *group], cwd=ROOT / "tests", text=True,
+        [sys.executable, "-m", "unittest", *group], cwd=ROOT / "tests", encoding="utf-8", errors="replace",
         capture_output=True, env=dict(os.environ, BROWSER_SENSE_E2E="1"), check=False,
     )
     return result.returncode == 0, time.monotonic() - started, result.stderr
@@ -57,10 +57,8 @@ def main() -> int:
     tests = tests[part - 1 :: parts]
     groups = [group for group in (tests[start :: options.jobs] for start in range(options.jobs)) if group]
     print(f"{len(tests)} tests in {len(groups)} groups", flush=True)
-    # On a new machine this downloads Playwright CLI. Two groups doing that at once break npm's cache.
-    adapter = ROOT / "skills/browser-sense/scripts/pw.py"
-    subprocess.run([sys.executable, str(adapter), "--version"], env=dict(os.environ, PW_BROWSER_MODE="standalone"),
-                   check=True, stdout=subprocess.DEVNULL)
+    import support
+    support.playwright_cli()  # downloads it the first time, for all groups
     good = bool(tests)
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         for passed, seconds, output in pool.map(run, groups):

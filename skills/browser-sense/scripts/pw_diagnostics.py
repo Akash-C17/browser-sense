@@ -2,14 +2,14 @@
 import argparse
 import contextvars
 import datetime
-import fcntl
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import time
 import uuid
+
+import pw_system as system
 
 ACTIVE = contextvars.ContextVar('pw_diagnostics', default=None)
 COMMANDS = set('open attach close detach goto type click dblclick fill drag drop hover select upload check uncheck snapshot find eval run-code press keydown keyup mousemove mousedown mouseup mousewheel screenshot pdf tab tab-list tab-new tab-close tab-select reload back forward console requests tracing-start tracing-stop replace observe listen doctor setup pair unpair video video-start video-stop video-chapter list install install-browser close-all kill-all tray help diagnose'.split())
@@ -63,7 +63,8 @@ def scope(root, owner, session):
 
 
 def lifecycle_directory(directory, session):
-    return Path(directory) / 'lifecycle' / hashlib.sha256(session.encode()).hexdigest()
+    # Short, because Windows stops at 260 characters for the whole path.
+    return Path(directory) / 'lifecycle' / hashlib.sha256(session.encode()).hexdigest()[:16]
 
 
 def read_lifecycle(directory, session):
@@ -105,17 +106,8 @@ def lifecycle_findings(events):
 
 def write_record(directory, record):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (directory / '.lock').open('a+') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        path = directory / (record['id'] + '.json')
-        temporary = directory / (record['id'] + '.tmp')
-        try:
-            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, 'w') as file:
-                json.dump(record, file)
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
+    with system.locked(directory / '.lock'):
+        system.write_private(directory / (record['id'] + '.json'), json.dumps(record))
         files = sorted(directory.glob('*.json'), key=lambda file: file.stat().st_mtime_ns)
         for file in files[:-200]:
             file.unlink(missing_ok=True)

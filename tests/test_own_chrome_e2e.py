@@ -9,16 +9,17 @@ from __future__ import annotations
 
 import json
 import os
-import signal
 import subprocess
+import sys
 import time
 import unittest
 from pathlib import Path
 
+import support
 from test_listen_e2e import E2E, LiveSession, last_json
 
 HERE = Path(__file__).resolve().parent
-CHROME = os.environ.get("PLAYWRIGHT_MCP_EXECUTABLE_PATH") or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+CHROME = os.environ.get("PLAYWRIGHT_MCP_EXECUTABLE_PATH") or support.system.chrome(dict(os.environ))
 PERSON = (HERE / "person.js").read_text(encoding="utf-8")
 
 
@@ -39,14 +40,18 @@ class OwnChromeE2E(unittest.TestCase):
                 break
             time.sleep(0.1)
         self.port = port.read_text().split()[0]
-        opener = self.live.cwd / "chrome"
-        opener.write_text(f'#!/bin/sh\nexec node "{HERE}/own_chrome.cjs" extension {self.port} "$1"\n', encoding="utf-8")
-        opener.chmod(0o755)
+        opener = self.live.cwd / ("opener.exe" if support.WINDOWS else "chrome")
+        lend = ["node", str(HERE / "own_chrome.cjs"), "extension", self.port]
+        if support.WINDOWS:
+            opener.write_bytes(support.pw.setup.windows_program(f"import subprocess, sys\nsubprocess.run([*{lend}, sys.argv[1]])\n"))
+        else:
+            opener.write_text(f"#!{sys.executable}\nimport os, sys\nos.execvp('node', [*{lend}, sys.argv[1]])\n", encoding="utf-8")
+            opener.chmod(0o755)
         self.live.env.update(PW_BROWSER_MODE="existing", PLAYWRIGHT_MCP_EXECUTABLE_PATH=str(opener),
                              PLAYWRIGHT_MCP_EXTENSION_TOKEN="t" * 43, PW_ACTION_VISUALS="1")
 
     def stop_chrome(self):
-        self.chrome.send_signal(signal.SIGTERM)
+        self.chrome.terminate()
         self.chrome.wait(timeout=20)
 
     def ok(self, *args: str) -> str:
@@ -58,7 +63,7 @@ class OwnChromeE2E(unittest.TestCase):
         script = self.live.cwd / f"person-{time.time_ns()}.js"
         script.write_text(f"async page => {{\n{PERSON}\n{steps}\n}}", encoding="utf-8")
         result = subprocess.run(["node", str(HERE / "own_chrome.cjs"), "person", self.port, str(script)],
-                                text=True, capture_output=True, timeout=60, check=False)
+                                encoding="utf-8", capture_output=True, timeout=60, check=False)
         self.assertEqual(result.returncode, 0, result.stderr[-800:])
         return json.loads(result.stdout) if result.stdout.strip() else None
 
@@ -113,14 +118,15 @@ class OwnChromeE2E(unittest.TestCase):
         background = json.loads((mail / "browser.json").read_text())["pid"]
         waiting = self.live.spawn("listen", "next", "--timeout", "40s")
         time.sleep(1)
-        os.kill(background, 0)
+        self.assertTrue(support.system.running(background))
         self.stop_chrome()
         output, error = waiting.communicate(timeout=20)
         self.assertEqual((waiting.returncode, last_json(output)["reason"]), (3, "closed"), error)
-        with self.assertRaises(ProcessLookupError):
-            for _ in range(50):
-                os.kill(background, 0)
-                time.sleep(0.2)
+        for _ in range(50):
+            if not support.system.running(background):
+                break
+            time.sleep(0.2)
+        self.assertFalse(support.system.running(background))
 
     def test_writing_stops_a_script_that_is_already_running(self):
         self.ok("open", self.live.base + "/guide.html")

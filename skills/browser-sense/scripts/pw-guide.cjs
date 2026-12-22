@@ -53,7 +53,13 @@ function createGuide(folder, recorder) {
   const write = (name, content) => {
     const temporary = file(`.${crypto.randomUUID()}.tmp`);
     fs.writeFileSync(temporary, JSON.stringify(content), {mode: 0o600});
-    fs.renameSync(temporary, file(name));
+    // Windows refuses this while somebody, or a virus scanner, reads the old file.
+    for (let left = 25; ; left--) {
+      try { return fs.renameSync(temporary, file(name)); } catch (error) {
+        if (!left || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      }
+    }
   };
   const remove = name => fs.rmSync(file(name), {force: true});
   const read = name => {

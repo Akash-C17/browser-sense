@@ -2,10 +2,10 @@
 
 Everything lands in the user's own folders and nothing needs admin rights:
 
-  ~/.npm                               Microsoft's Playwright CLI (npx cache)
-  ~/Library/Caches/ms-playwright       its video encoder, about 1 MB
-  ~/.local/share/browser-sense/python  a private Python with Pillow, for contact sheets
-  ~/.local/bin/pw                      the command itself
+  ~/.local/share/browser-sense/playwright-cli-...  Microsoft's Playwright CLI
+  ~/.local/share/browser-sense/python              a private Python with Pillow, for contact sheets
+  ~/.local/bin/pw                                  the command itself
+  Playwright's own cache folder                    its video encoder, about 1 MB
 
 Setup is safe to repeat: it keeps what works and adds what is missing.
 """
@@ -16,8 +16,10 @@ import argparse
 import contextlib
 import http.server
 import importlib.util
+import io
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -25,19 +27,21 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 from typing import Callable
 
 import pw_listen as listen
+import pw_system as system
 
-SCRIPTS = Path(__file__).resolve().parent
-ADAPTER = SCRIPTS / "pw.py"
+ADAPTER = Path(__file__).resolve().with_name("pw.py")
 HELLO_URL = "https://veer376.github.io/browser-sense/hello/"
-REQUEST_URL = "https://github.com/Veer376/browser-sense/issues/new?template=idea.yml"
 EXTENSION_URL = (
     "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm"
 )
+PLAYWRIGHT_CLI = "0.1.19"  # the version that all of this is tested with
 MINIMUM_NODE = 20
+TOKEN_LINE = re.compile(r"(?:export )?(?:PLAYWRIGHT_MCP_EXTENSION_TOKEN=)?([\"']?)([A-Za-z0-9_-]{43})\1")
 PILLOW = "Pillow>=10,<13"
 DOWNLOAD_SECONDS = 300
 CHECK_SECONDS = 60
@@ -83,12 +87,50 @@ def sandbox_problem(env: dict[str, str]) -> str | None:
     )
 
 
+def own_folder() -> Path:
+    return Path.home() / ".local/share/browser-sense"
+
+
+# --------------------------------------------------------------------------
+# Playwright CLI, in the version that works with this skill
+
+
+def cli_program() -> Path:
+    return own_folder() / f"playwright-cli-{PLAYWRIGHT_CLI}" / "node_modules/@playwright/cli/playwright-cli.js"
+
+
+def install_cli(env: dict[str, str]) -> None:
+    npm = shutil.which("npm", path=env.get("PATH"))
+    if not npm:
+        raise SetupProblem(f"npm is missing. {node_advice()}")
+    own_folder().mkdir(parents=True, exist_ok=True)
+    # Next to its final place, so that a download that stops halfway never looks finished.
+    folder = Path(tempfile.mkdtemp(prefix=".download-", dir=own_folder()))
+    try:
+        result = subprocess.run(
+            [npm, "install", "--prefix=.", "--no-audit", "--no-fund", "--ignore-scripts", "--loglevel=error",
+             "--cache=.cache", f"@playwright/cli@{PLAYWRIGHT_CLI}"],
+            cwd=folder, env=env, **system.TEXT, capture_output=True, check=False, timeout=DOWNLOAD_SECONDS,
+        )
+        if result.returncode:
+            lines = [line for line in result.stderr.splitlines() if line.strip()] or ["unknown error"]
+            raise SetupProblem(f"Playwright CLI could not be downloaded: {lines[0]}")
+        shutil.rmtree(folder / ".cache", ignore_errors=True)
+        final = cli_program().parents[3]
+        shutil.rmtree(final, ignore_errors=True)
+        system.replace(folder, final)
+    except subprocess.TimeoutExpired as exc:
+        raise SetupProblem("downloading Playwright CLI took too long; check the network and try again") from exc
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 # --------------------------------------------------------------------------
 # Pillow, in a private Python
 
 
 def private_python() -> Path:
-    return Path.home() / ".local/share/browser-sense/python/bin/python3"
+    return own_folder() / ("python/Scripts/python.exe" if system.WINDOWS else "python/bin/python3")
 
 
 def has_pillow(python: Path | None = None) -> bool:
@@ -105,9 +147,10 @@ def use_private_python(argv: list[str]) -> None:
     python = private_python()
     if os.environ.get("PW_PRIVATE_PYTHON") or has_pillow() or not python.is_file():
         return
-    os.execve(
-        str(python), [str(python), str(ADAPTER), *argv], dict(os.environ, PW_PRIVATE_PYTHON="1")
-    )
+    command, env = [str(python), str(ADAPTER), *argv], dict(os.environ, PW_PRIVATE_PYTHON="1")
+    if system.WINDOWS:  # where execve returns to the shell before the work is done
+        raise SystemExit(subprocess.run(command, env=env, check=False).returncode)
+    os.execve(command[0], command, env)
 
 
 def ensure_pillow() -> str:
@@ -116,6 +159,9 @@ def ensure_pillow() -> str:
     python = private_python()
     if has_pillow(python):
         return "already there"
+    if importlib.util.find_spec("ensurepip") is None:
+        raise SetupProblem("this Python cannot make a private folder for Pillow. "
+                           "On Debian and Ubuntu, `sudo apt install python3-venv` adds that")
     folder = python.parent.parent
     folder.parent.mkdir(parents=True, exist_ok=True)
     commands = [
@@ -126,7 +172,7 @@ def ensure_pillow() -> str:
     for command in commands:
         try:
             result = subprocess.run(
-                command, text=True, capture_output=True, check=False, timeout=DOWNLOAD_SECONDS
+                command, **system.TEXT, capture_output=True, check=False, timeout=DOWNLOAD_SECONDS
             )
         except subprocess.TimeoutExpired as exc:
             raise SetupProblem("installing Pillow took too long") from exc
@@ -140,18 +186,83 @@ def ensure_pillow() -> str:
 # The `pw` command
 
 
-def _is_ours(path: Path) -> bool:
+def _starts(path: Path) -> Path | None:
+    """The copy of this skill that a command starts, or None if it is somebody else's."""
     try:
-        return path.resolve(strict=True) == ADAPTER
-    except OSError:
-        return False
+        if not system.WINDOWS:
+            target = Path(os.path.realpath(path))
+            return target if target.as_posix().endswith("/browser-sense/scripts/pw.py") else None
+        with zipfile.ZipFile(path.with_suffix(".exe")) as program:
+            lines = program.read("__main__.py").decode().splitlines()
+        return Path(lines[1][2:]) if lines[0] == WINDOWS_MARK else None
+    except (OSError, KeyError, IndexError, ValueError, zipfile.BadZipFile):
+        return None
+
+
+def is_ours(path: Path) -> bool:
+    return _starts(path) == ADAPTER
+
+
+def _is_outdated(path: Path) -> bool:
+    """On Windows the command also names the Python that runs it, and that one may be gone by now."""
+    return system.WINDOWS and f'#!"{sys.executable}"'.encode() not in path.with_suffix(".exe").read_bytes()
 
 
 def _is_stale(path: Path) -> bool:
-    """A link left behind by an earlier copy of this skill that has since moved."""
-    if not path.is_symlink() or path.exists():
-        return False
-    return os.readlink(path).endswith("/browser-sense/scripts/pw.py")
+    """Left behind by an earlier copy of this skill that has since moved."""
+    start = _starts(path)
+    return start is not None and not start.exists()
+
+
+WINDOWS_MARK = "# browser-sense"
+# Git Bash turns every argument that starts with a slash into a Windows path, also the text of
+# `pw type e5 "/help"`. This starts `pw.exe` without that, and translates only real places.
+GIT_BASH = """#!/bin/sh
+# browser-sense
+left=$#
+while [ "$left" -gt 0 ]; do
+  word=$1 option=
+  shift
+  case $word in --*=/*) option=${word%%=*}= word=${word#*=} ;; esac
+  case $word in
+    /tmp/*) word=$(cygpath -m -- "$word") ;;
+    /[a-zA-Z]/*) [ -d "$(printf %.3s "$word")" ] && word=$(cygpath -m -- "$word") ;;
+  esac
+  set -- "$@" "$option$word"
+  left=$((left - 1))
+done
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' exec "$0.exe" "$@"
+"""
+
+
+def windows_program(code: str) -> bytes:
+    """A `.exe` that runs Python code: the small starter that pip puts in front of every Python command.
+
+    A `pw.cmd` would be less work, but then an address with `&` in it starts a second program.
+    """
+    import ensurepip
+
+    wheel = next((Path(ensurepip.__file__).parent / "_bundled").glob("pip-*.whl"))
+    starter = {"ARM64": "t64-arm.exe", "x86": "t32.exe"}.get(platform.machine(), "t64.exe")
+    with zipfile.ZipFile(wheel) as pip:
+        program = pip.read(f"pip/_vendor/distlib/{starter}")
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as files:
+        files.writestr("__main__.py", code)
+    return program + f'#!"{sys.executable}"\n'.encode() + archive.getvalue()
+
+
+def _install_command(target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if system.WINDOWS:
+        target.with_suffix(".exe").write_bytes(windows_program(
+            f"{WINDOWS_MARK}\n# {ADAPTER}\nimport runpy\nrunpy.run_path({str(ADAPTER)!r}, run_name='__main__')\n"))
+        target.write_bytes(GIT_BASH.encode())
+        return
+    if not os.access(ADAPTER, os.X_OK):
+        ADAPTER.chmod(ADAPTER.stat().st_mode | 0o755)
+    target.unlink(missing_ok=True)
+    target.symlink_to(ADAPTER)
 
 
 def ensure_command() -> tuple[str, str]:
@@ -160,51 +271,56 @@ def ensure_command() -> tuple[str, str]:
     for name in ("pw", "browser-sense"):
         target = folder / name
         found = shutil.which(name)
-        if _is_ours(target):
+        ours = is_ours(target)
+        if ours and not _is_outdated(target):
             return _typed(name, target), "already there"
-        if _is_stale(target):
-            target.unlink()
-        elif target.exists() or target.is_symlink() or (found and not _is_ours(Path(found))):
+        taken = target.exists() or target.is_symlink() or target.with_suffix(".exe").exists()
+        if not ours and not _is_stale(target) and (taken or found and not is_ours(Path(found))):
             continue
-        folder.mkdir(parents=True, exist_ok=True)
-        if not os.access(ADAPTER, os.X_OK):
-            ADAPTER.chmod(ADAPTER.stat().st_mode | 0o755)
-        target.symlink_to(ADAPTER)
+        try:
+            _install_command(target)
+        except (OSError, KeyError, StopIteration, ImportError):
+            return _without_command(), "`pw` could not be installed, but this works all the same"
         return _typed(name, target), "installed"
-    return f"python3 {ADAPTER}", "not installed: `pw` already belongs to another program"
+    return _without_command(), "not installed: `pw` already belongs to another program"
+
+
+def _without_command() -> str:
+    return f'python "{ADAPTER.as_posix()}"' if system.WINDOWS else f"python3 {ADAPTER}"
 
 
 def linked_command() -> str | None:
     """What to type for this skill. ~/.local/bin is often not on PATH, and the full path works all the same."""
     folder = Path.home() / ".local/bin"
-    return next((_typed(name, folder / name) for name in ("pw", "browser-sense") if _is_ours(folder / name)), None)
+    return next((_typed(name, folder / name) for name in ("pw", "browser-sense") if is_ours(folder / name)), None)
 
 
 def _typed(name: str, target: Path) -> str:
     found = shutil.which(name)
-    return name if found and _is_ours(Path(found)) else str(target)
+    if found and is_ours(Path(found)):
+        return name
+    # Works in Git Bash and in PowerShell, also when the name of the person's folder has a space.
+    return f"~/.local/bin/{name}" if system.WINDOWS else str(target)
 
 
 # --------------------------------------------------------------------------
 # Prerequisites
 
 
-def check_computer(env: dict[str, str]) -> str | None:
-    """Only macOS is tested. A chosen browser path lets someone try it elsewhere."""
-    if sys.platform == "darwin" or env.get("PLAYWRIGHT_MCP_EXECUTABLE_PATH"):
-        return None
-    raise SetupProblem(f"browser-sense works on macOS for now. To ask for this system: {REQUEST_URL}")
+def node_advice() -> str:
+    shortcut = (" (or `brew install node`)" if system.MAC
+                else " (or `winget install OpenJS.NodeJS.LTS`)" if system.WINDOWS else "")
+    return f"Install Node.js {MINIMUM_NODE} or newer from https://nodejs.org{shortcut}, then run setup again."
 
 
 def check_node(env: dict[str, str]) -> str:
     node = shutil.which("node", path=env.get("PATH"))
-    advice = "Install Node.js 20 or newer from https://nodejs.org (or `brew install node`), then run setup again."
-    if not node or not shutil.which("npx", path=env.get("PATH")):
-        raise SetupProblem(f"Node.js is missing. {advice}")
-    version = subprocess.run([node, "--version"], text=True, capture_output=True, check=False).stdout.strip()
+    if not node or not shutil.which("npm", path=env.get("PATH")):
+        raise SetupProblem(f"Node.js is missing. {node_advice()}")
+    version = subprocess.run([node, "--version"], **system.TEXT, capture_output=True, check=False).stdout.strip()
     major = re.match(r"v(\d+)\.", version)
     if not major or int(major.group(1)) < MINIMUM_NODE:
-        raise SetupProblem(f"Node.js is too old ({version or 'unknown version'}). {advice}")
+        raise SetupProblem(f"Node.js is too old ({version or 'unknown version'}). {node_advice()}")
     return version
 
 
@@ -217,17 +333,15 @@ def check_chrome(env: dict[str, str]) -> str:
     return "found"
 
 
-def fetch_cli(command: list[str], env: dict[str, str]) -> str:
+def fetch_cli(cli: Callable[[dict[str, str]], list[str]], env: dict[str, str]) -> str:
     try:
-        result = subprocess.run(
-            [*command, "--version"], env=env, text=True, capture_output=True, check=False,
-            timeout=DOWNLOAD_SECONDS,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise SetupProblem("downloading Playwright CLI took too long; check the network and try again") from exc
+        command = cli(env)  # downloads it
+    except RuntimeError as exc:
+        raise SetupProblem(str(exc)) from exc
+    result = subprocess.run([*command, "--version"], env=env, **system.TEXT, capture_output=True, check=False)
     if result.returncode:
         lines = [line for line in result.stderr.splitlines() if line.strip()] or ["unknown error"]
-        raise SetupProblem(f"Playwright CLI could not be downloaded: {lines[0]}")
+        raise SetupProblem(f"Playwright CLI does not start: {lines[0]}")
     return result.stdout.strip().splitlines()[-1]
 
 
@@ -235,7 +349,7 @@ def fetch_video_encoder(command: list[str], env: dict[str, str]) -> str:
     """Playwright CLI records video only once its own small ffmpeg build is installed."""
     try:
         result = subprocess.run(
-            [*command, "install-browser", "ffmpeg"], env=env, text=True, capture_output=True,
+            [*command, "install-browser", "ffmpeg"], env=env, **system.TEXT, capture_output=True,
             check=False, timeout=DOWNLOAD_SECONDS,
         )
     except subprocess.TimeoutExpired as exc:
@@ -284,7 +398,7 @@ class SelfTest:
         try:
             result = subprocess.run(
                 [sys.executable, str(ADAPTER), f"--session={CHECK_SESSION}", *args],
-                env=self.env, text=True, capture_output=True, check=False, timeout=CHECK_SECONDS,
+                env=self.env, **system.TEXT, capture_output=True, check=False, timeout=CHECK_SECONDS,
             )
         except subprocess.TimeoutExpired as exc:
             raise SetupProblem(f"`pw {args[0]}` did not answer within {CHECK_SECONDS} s") from exc
@@ -376,23 +490,17 @@ def setup(
         print("Setting up browser-sense. The first run downloads a few files.\n", flush=True)
     env = environment(source_env)
 
-    try:
-        check_computer(env)
-    except SetupProblem as exc:
-        report.add("This computer", "problem", str(exc))
-        report.finish("not_supported")
-        return 1
     checks = [
         ("Node.js", lambda: check_node(env)),
         ("Google Chrome", lambda: check_chrome(env)),
-        ("Playwright CLI", lambda: fetch_cli(cli(env), env)),
+        ("Playwright CLI", lambda: fetch_cli(cli, env)),
     ]
     blocked = False
     for name, check in checks:
         if blocked and name == "Playwright CLI":
             break
         try:
-            with report.patience("downloading Playwright CLI, about 60 MB the first time"):
+            with report.patience("downloading Playwright CLI, about 20 MB"):
                 detail = check()
             report.add(name, "ok", detail)
         except SetupProblem as exc:
@@ -416,7 +524,7 @@ def setup(
             works[name] = False
             report.add(name, "warning", f"{exc}. Everything except `{needs_it}` works.")
     command, detail = ensure_command()
-    report.add("Command", "ok" if "not installed" not in detail else "warning", f"{command} ({detail})")
+    report.add("Command", "ok" if linked_command() else "warning", f"{command} ({detail})")
 
     if not options.json:
         print("\nTesting on a page of its own, in a separate browser:\n", flush=True)
@@ -452,42 +560,36 @@ def setup(
     return 0
 
 
-# Asks macOS how often the clipboard has changed, which does not reveal what is on it.
-CLIPBOARD_JS = """
-ObjC.import('AppKit');
-function run([seen, seconds]) {
-  const board = $.NSPasteboard.generalPasteboard, end = Date.now() + Number(seconds) * 1000;
-  while (String(board.changeCount) === seen && Date.now() < end) delay(0.4);
-  return String(board.changeCount);
-}
-"""
+def save_token(copied: str, token_file: Path) -> None:
+    """Accept the bare token or the whole line that the extension shows, and never repeat what it was."""
+    if len(copied.strip().splitlines()) > 1:
+        raise SetupProblem("The copied text has more than one line; copy only the Playwright extension token.")
+    found = TOKEN_LINE.fullmatch(copied.strip())
+    if not found:
+        raise SetupProblem("The copied text is not a valid Playwright extension token. "
+                           "Copy it again from the page that the extension's icon opens.")
+    token_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    token_file.parent.chmod(0o700)
+    system.write_private(token_file, f"PLAYWRIGHT_MCP_EXTENSION_TOKEN={found.group(2)}\n")
 
 
-def _clipboard_change(seen: str, seconds: float) -> str:
-    """Wait until something new is copied, and return the clipboard's new change count."""
-    result = subprocess.run(
-        ["/usr/bin/osascript", "-l", "JavaScript", "-e", CLIPBOARD_JS, seen, f"{seconds:.1f}"],
-        text=True, capture_output=True, check=False,
-    )
-    if result.returncode:
-        raise OSError("the clipboard could not be watched")
-    return result.stdout.strip()
+def _token_is_copied(token_file: Path) -> bool:
+    try:
+        save_token(system.clipboard(), token_file)
+    except SetupProblem:
+        return False
+    return True
 
 
-def _save_token(*options: str, quiet: bool = False) -> int:
-    helper = str(SCRIPTS / "save_extension_token_from_clipboard.sh")
-    return subprocess.run(["/bin/sh", helper, "chrome", *options], check=False, capture_output=quiet).returncode
-
-
-def _wait_for_token(seen: str, seconds: float | None) -> int:
+def _wait_for_token(token_file: Path, seen: str, seconds: float | None) -> int:
     """Look at the clipboard only when the person has just copied something."""
     deadline = time.monotonic() + (24 * 3600 if seconds is None else seconds)
     while True:
-        change = _clipboard_change(seen, max(deadline - time.monotonic(), 0))
+        change = system.clipboard_change(seen, max(deadline - time.monotonic(), 0))
         if change == seen:
             return listen.EXIT_TIMEOUT
         seen = change
-        if _save_token(quiet=True) == 0:
+        if _token_is_copied(token_file):
             return 0
 
 
@@ -505,29 +607,38 @@ def pair(raw_args: list[str], token_file: Path) -> int:
         help="how long --install waits (default 10m)",
     )
     parser.add_argument("--stdin", action="store_true", help="read the token from standard input, not the clipboard")
+    parser.add_argument("--dia", action="store_true", help="save it for the Dia browser (references/dia.md)")
     options = parser.parse_args(raw_args)
-    if options.install:
-        code = _install_and_wait(options.timeout)
-    else:
-        code = _save_token(*(["--stdin"] if options.stdin else []))
-    if code == 0:
+    code = 0
+    try:
+        if options.dia:
+            token_file = token_file.with_name("dia.env")
+        if options.install:
+            code = _install_and_wait(token_file, options.timeout)
+        else:
+            save_token(sys.stdin.read() if options.stdin else system.clipboard(), token_file)
+    except (SetupProblem, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    if options.dia:
+        print(f"Saved in {token_file}, readable only by you.")
+    elif code == 0:
         print(f"Saved in {token_file}, readable only by you. From now on `pw open` uses your own Chrome.")
         print("If this session has a separate browser open, run `pw close` first.")
     return code
 
 
-def _install_and_wait(seconds: float | None) -> int:
-    seen = _clipboard_change("", 0)
-    if _save_token(quiet=True) == 0:  # copied before this command ran, or while an earlier one was stopped
+def _install_and_wait(token_file: Path, seconds: float | None) -> int:
+    seen = system.clipboard_change("", 0)
+    if _token_is_copied(token_file):  # before this command ran, or while an earlier one was stopped
         return 0
-    result = subprocess.run(["/usr/bin/open", "-a", "Google Chrome", EXTENSION_URL], check=False)
-    if result.returncode:
+    if not system.open_in_chrome(EXTENSION_URL):
         print(f"Open this page in Chrome: {EXTENSION_URL}")
     print("1. Click \"Add to Chrome\".")
     print("2. Click the Playwright Extension's icon in the toolbar. It may be under the puzzle piece.")
     print("3. Copy the token on the page that opens. Do not paste it anywhere.")
     print("Waiting until it is copied...", flush=True)
-    code = _wait_for_token(seen, seconds)
+    code = _wait_for_token(token_file, seen, seconds)
     if code:
         print("No token was copied in time. Run the same command again to go on waiting.")
     return code

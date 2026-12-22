@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, windows]
   pull_request:
 
 permissions:
@@ -12,14 +12,20 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DISABLE_TELEMETRY: '1'
+  # For the tests themselves. They start the skill without it, as on a normal Windows computer.
+  PYTHONUTF8: '1'
+
 jobs:
   unit:
-    name: Unit tests (Python ${{ matrix.python }})
-    runs-on: macos-15
+    name: Unit tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
+        os: [macos-15, windows-latest, ubuntu-latest]
         # 3.9 is what Apple's developer tools install, so it is what new users have.
         python: ['3.9', '3.13']
     steps:
@@ -37,12 +43,13 @@ jobs:
       - run: python -m unittest discover -s tests -v
 
   live:
-    name: Live browser tests (part ${{ matrix.part }} of 3)
-    runs-on: macos-15
+    name: Live browser tests (${{ matrix.os }}, part ${{ matrix.part }} of 3)
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [macos-15, windows-latest, ubuntu-latest]
         part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +61,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: test -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
       - run: python scripts/e2e.py --part ${{ matrix.part }}/3 --jobs 2
-        env:
-          DISABLE_TELEMETRY: '1'
