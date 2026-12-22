@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-LAND = Path(__file__).with_name("lighthouse.svg")
+LAND = Path(__file__).parents[1] / "website/harbor/lighthouse.svg"
 WIDTH, HEIGHT = 1280, 620
 PART = 0.875                                   # the size of the land in this picture
 LEFT, TOP = WIDTH - 580 * PART, HEIGHT - 640 * PART
