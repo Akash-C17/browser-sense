@@ -29,6 +29,13 @@
   .words { display: grid; gap: 24px; justify-items: start; }
   .words p { font-size: clamp(18px, 1.5vw, 21px); max-width: 31em; }
   .words small { font-size: 15px; }
+  .act { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
+  .laurel { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; text-align: center; font-size: 13.5px; line-height: 1.25; }
+  .laurel b { display: block; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+  .laurel:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+  .laurel svg { width: 31px; height: 48px; fill: var(--day); transition: fill 0.3s 0.12s; }
+  .laurel svg:last-child { transform: scaleX(-1); }
+  .sky[data-state="day"] .laurel svg { fill: #111214; }
   .stage { display: grid; gap: 22px; align-content: end; min-height: 380px; }
   .perch { width: clamp(150px, 19vw, 250px); aspect-ratio: 1; justify-self: center; margin-bottom: 8px; }
   .stage .thread { min-height: 122px; }
@@ -47,8 +54,6 @@
   .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   section { padding-block: clamp(72px, 10vw, 136px); }
-  .proof { padding-block: clamp(44px, 5vw, 72px); border-bottom: 1px solid var(--line); }
-  .proof p { font-size: clamp(23px, 2.7vw, 36px); line-height: 1.35; letter-spacing: -0.015em; text-wrap: pretty; }
   .sense { display: grid; gap: clamp(32px, 4vw, 56px); }
   .intro { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); gap: 20px clamp(32px, 6vw, 96px); align-items: end; }
   .intro p { max-width: 33em; }
@@ -119,7 +124,14 @@
       <h1>Give your agent ears</h1>
       <p>Stop typing “done”. When somebody replies, a build finishes or you sign in, your agent hears it in the browser and carries on.</p>
       <p>Want a say? Write to it right there in the page. It reads that before its next click.</p>
-      <a class="button" id="first" href="#setup" data-copy data-goatcounter-click="copy-prompt-top">Copy the prompt</a>
+      <div class="act">
+        <a class="button" id="first" href="#setup" data-copy data-goatcounter-click="copy-prompt-top">Copy the prompt</a>
+        <a class="laurel" href="https://github.com/sickn33/agentic-awesome-skills" title="agentic-awesome-skills on GitHub">
+          <svg viewBox="0 0 30 46" aria-hidden="true"><path id="branch" d="M21.7 38.8C21.7 43.1 17.9 45.7 12.3 44.2C13.8 38.6 18.0 36.7 21.7 38.8ZM15.6 35.7C14.0 39.5 9.8 40.4 5.4 37.0C8.8 32.7 13.1 32.5 15.6 35.7ZM15.6 35.7C12.6 34.9 11.2 31.6 13.1 27.7C16.8 29.8 17.7 33.3 15.6 35.7ZM11.2 30.5C8.4 33.2 4.3 32.5 1.7 27.9C6.3 25.3 10.2 26.7 11.2 30.5ZM11.2 30.5C8.8 28.7 8.8 25.3 11.9 22.5C14.4 25.8 13.9 29.1 11.2 30.5ZM9.1 24.0C5.7 25.4 2.4 23.2 1.7 18.3C6.7 17.7 9.6 20.3 9.1 24.0ZM9.1 24.0C7.7 21.5 8.9 18.6 12.6 17.2C13.7 21.0 12.0 23.7 9.1 24.0ZM9.7 17.2C6.2 17.2 4.0 14.1 5.2 9.5C9.8 10.8 11.4 14.1 9.7 17.2ZM9.7 17.2C9.3 14.5 11.5 12.4 15.2 12.5C14.7 16.2 12.3 18.0 9.7 17.2ZM12.8 11.1C9.7 9.8 9.0 6.4 11.7 2.8C15.3 5.5 15.4 9.1 12.8 11.1ZM12.8 11.1C13.5 8.6 16.1 7.6 19.3 9.1C17.6 12.1 14.8 12.8 12.8 11.1ZM16.2 7.8C15.6 4.5 18.2 1.7 22.9 1.8C22.5 6.5 19.5 8.8 16.2 7.8Z"/></svg>
+          <span>In a list with <b>54,000+ stars</b></span>
+          <svg viewBox="0 0 30 46" aria-hidden="true"><use href="#branch"/></svg>
+        </a>
+      </div>
       <small>Free. For Claude Code, Codex and Antigravity, on Mac, Windows and Linux.</small>
     </div>
     <div class="stage">
@@ -138,10 +150,6 @@
 </header>
 
 <main>
-  <section class="proof">
-    <p class="wrap">On its first day, browser-sense got into <a href="https://github.com/sickn33/agentic-awesome-skills">a list with more than 54,000 stars</a>, and four developers sent <a href="https://github.com/Veer376/browser-sense/pulls?q=is%3Apr+is%3Amerged+merged%3A%3C2026-12-22T18%3A30%3A00Z+-author%3AVeer376">five fixes</a>. All five are in.</p>
-  </section>
-
   <section>
     <div class="wrap sense">
       <div class="intro">
