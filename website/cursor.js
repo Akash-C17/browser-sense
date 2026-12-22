@@ -38,11 +38,13 @@
       void this.offsetWidth;
       this.dataset.pwState = state;
     }
-    // Plays one movement to its end, then listens again.
+    // Plays one movement to its end, then listens again. A new movement ends the one before.
     play(state, ms = 950) {
       clearTimeout(this.timer);
+      this.done?.();
       this.show(state);
       return new Promise(done => {
+        this.done = done;
         this.timer = setTimeout(() => { this.show('listen'); done(); }, ms);
       });
     }

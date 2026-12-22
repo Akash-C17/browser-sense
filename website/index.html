@@ -30,7 +30,7 @@
   .words small { font-size: 15px; }
   .stage { display: grid; gap: 22px; align-content: end; min-height: 380px; }
   .perch { width: clamp(150px, 19vw, 250px); aspect-ratio: 1; justify-self: center; margin-bottom: 8px; }
-  .stage .thread { min-height: 100px; }
+  .stage .thread { min-height: 122px; }
   #agent {
     position: absolute; left: 0; top: 0; width: 240px; height: 240px; transform-origin: 0 0; pointer-events: none;
     --rim: 3.4px; transition: transform 0.75s cubic-bezier(0.5, 0, 0.15, 1);
@@ -304,6 +304,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
   const ears = new MutationObserver(async changes => {
     const line = changes.flatMap(change => [...change.addedNodes]).find(node => node.className === 'you');
     if (!line) return;
+    const slept = sky.dataset.state === 'night';
     const waited = Math.round((performance.now() - since) / 1000);
     since = performance.now();
     clearTimeout(night);
@@ -315,7 +316,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
     sky.dataset.state = 'day';
     play('heard');
     await agent.play('heard');
-    if (line.isConnected) line.after(say('agent', waited > 1
+    if (line.isConnected) line.after(say('agent', slept && waited > 1
       ? `I heard you. I slept for ${waited} seconds and looked 0 times.` : 'I heard you, without looking.'));
     if (target === el('perch')) await glide(el('first'));
     play('click');
