@@ -25,7 +25,7 @@ Paste this into Claude Code, Codex or Antigravity:
 Install the browser-sense skill for yourself and set it up with me. Run:
 npx -y skills add Veer376/browser-sense -g -y
 Then follow ~/.agents/skills/browser-sense/references/setup.md
-When it works, ask me whether my other coding agents should get it too.
+Keep it short: show me only its step cards, one at a time.
 ```
 
 It takes about three minutes:

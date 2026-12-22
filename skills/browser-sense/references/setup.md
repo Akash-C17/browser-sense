@@ -9,7 +9,23 @@ There are four steps, and the setup is finished after the fourth:
 3. [Say hello in the browser, together](#3-say-hello-in-the-browser-together)
 4. [Finish](#4-finish)
 
-Before the first command, tell the person: "This takes about three minutes, and I need you for two short steps. If you are asked whether I may run `pw`, you can choose *don't ask again*."
+## What the person sees
+
+**The person sees the cards on this page, and nothing else.** People skip long text, and then they miss the one thing they had to do.
+
+- Show each card when its step begins, in the language they write in. Keep its look: the circles, one short line per action, and 👉 in front of what they do.
+- Between two cards, write nothing else. No commands, paths, versions or log lines, and not what you are about to do or have just checked.
+- Something went wrong? If you can fix it, fix it and say so in one line. If you need them, show one card: ⚠️ what happened in one line, 👉 what they do in one line.
+- They ask a question? Answer it in one or two lines, then show the card again.
+
+Show this card before the first command:
+
+> **● ○ ○  Step 1 of 3 · Installing**
+>
+> 👉 **Nothing to do.** It takes about a minute.
+>
+> - I'm adding Microsoft's browser tool to your own folders. No admin rights.
+> - If you are asked whether I may run `pw`, you can choose *don't ask again*.
 
 ## 1. Run setup
 
@@ -37,15 +53,19 @@ The commands below use `~/.local/bin/pw`, which works even when `pw` alone is no
 
 Microsoft's free **Playwright Extension** lets you open tabs in the person's own Chrome, where they are already signed in. Do not skip this step yourself; only the person can. If setup said their Chrome is already paired, go on to step 3.
 
-Tell them what to do **before** you run the command, because they may not see what it prints:
+Show this card **before** you run the command, because they may not see what it prints:
 
-> Now let's connect your own Chrome, so that I can use the sites you are signed in to. I am opening the page of the Playwright Extension, made by Microsoft.
+> **● ● ○  Step 2 of 3 · Your Chrome**
 >
-> 1. Click **Add to Chrome**.
-> 2. Click the extension's icon in the toolbar. It may be under the puzzle piece.
-> 3. Copy the token on the page that opens. Don't paste it here, I'll notice when you have copied it.
+> A page from Microsoft is opening: the Playwright Extension. With it, I can use the sites you are signed in to.
 >
-> If you would rather not, say "skip". I'll use a separate browser without your logins.
+> 👉 **Do this:**
+>
+> 1. Click **Add to Chrome**
+> 2. Click its icon in the toolbar (look under the puzzle piece 🧩)
+> 3. Copy the token. **Don't paste it here**, I'll notice
+>
+> Don't want this? Say **skip**. I'll use a separate browser without your logins.
 
 Then run this. It opens the page in their Chrome, waits until the token is copied, and saves it:
 
@@ -67,7 +87,11 @@ Open the page and listen to it:
 ~/.local/bin/pw listen start '#thread' --name hello --on added --key data-id --new-at end
 ```
 
-Tell them: "A page just opened in the browser. Write something in it. I'll hear it."
+Show this card:
+
+> **● ● ●  Step 3 of 3 · Say hello**
+>
+> 👉 **Write something in the page that just opened.** I'll hear it.
 
 Then wait, in the background or in the foreground as in step 2:
 
@@ -92,14 +116,20 @@ If a wait prints `"status": "note"`, they wrote to you there. Their words are in
 ~/.local/bin/pw close
 ```
 
-Then tell the person, in a few short lines:
+Then show the last card. Name the browser it uses from now on: "your own Chrome" or "a separate browser".
 
-- that browser-sense is ready, and which browser it uses from now on: their own Chrome, or a separate one
-- that a gold light around a page means you are working in it, and that the button in its corner is for telling you something while you work
-- an example of what to ask next, such as "open my site on a phone-sized screen and record the checkout" or "watch this page and tell me when the build finishes"
-- once, that if they find it useful, a star at https://github.com/Veer376/browser-sense helps other people find it. Do not star it for them.
+> **✅ Ready. I now use your own Chrome.**
+>
+> - 🟡 **Gold light** around a page: I'm working there
+> - 💬 **Button in the corner:** write to me while I work
+>
+> 👉 **Try this:** "Open my site on a phone-sized screen and record the checkout"
+>
+> ⭐ Useful? [A star](https://github.com/Veer376/browser-sense) helps other people find it.
+>
+> **Should another coding agent on this computer get it too?** Tell me which one.
 
-Last, **ask** whether another coding agent on this computer should get browser-sense too. If they name some, add only those:
+Do not star it for them. If they name other agents, add only those:
 
 ```bash
 npx -y skills add Veer376/browser-sense -g -y -a claude-code -a codex -a antigravity -a antigravity-cli -a cursor
