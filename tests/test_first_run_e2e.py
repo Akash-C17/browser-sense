@@ -26,7 +26,7 @@ import support
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = ROOT / "skills/browser-sense/scripts/pw.py"
 E2E = os.environ.get("BROWSER_SENSE_E2E") == "1"
-PERSONAL = ("PLAYWRIGHT_", "PW_", "PWTEST_", "CLAUDE_CODE_SESSION_ID", "CODEX_", "LOCAL_SYSTEM_", "SANDBOX_RUNTIME")
+PERSONAL = ("PLAYWRIGHT_", "PW_", "PWTEST_", "CLAUDE", "AI_AGENT", "ANTIGRAVITY_", "GEMINI_CLI", "CODEX_", "LOCAL_SYSTEM_", "SANDBOX_RUNTIME")
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -81,14 +81,29 @@ class FirstRunE2E(unittest.TestCase):
         command = shlex.split(prompt.replace("Veer376/browser-sense", clone.as_posix()))
         command[0] = shutil.which(command[0])
         self.env.pop("PW_PLAYWRIGHT_CLI")  # this person has nothing yet
-        result = subprocess.run(command, env=self.env, cwd=self.root, encoding="utf-8", capture_output=True, timeout=150)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        def install(home: Path, *extra: str, **agent: str) -> list[str]:
+            """Run the installer as that agent, and return the folders it made."""
+            home.mkdir(exist_ok=True)
+            result = subprocess.run([*command, *extra], env={**self.env, **support.home(home), **agent}, cwd=self.root,
+                                    encoding="utf-8", capture_output=True, timeout=150)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return sorted(path.name for path in home.iterdir() if path.is_dir() and path.name not in ("AppData", ".npm"))
+
+        # Each agent installs it for itself, where it looks for skills, and for no other agent.
+        self.assertEqual(install(self.root / "codex", CODEX_THREAD_ID="one"), [".agents"])
+        self.assertEqual(install(self.root / "antigravity", ANTIGRAVITY_AGENT="1"), [".agents", ".gemini"])
+        self.assertTrue((self.root / "antigravity/.gemini/config/skills/browser-sense/SKILL.md").is_file())
+        self.assertEqual(install(self.home, CLAUDECODE="1"), [".agents", ".claude"])
         skill = self.home / ".agents/skills/browser-sense"
         for path in ("SKILL.md", "references/setup.md", "scripts/pw.py", "assets/icon.svg"):
             self.assertTrue((skill / path).is_file(), path)
         self.assertEqual((self.home / ".claude/skills/browser-sense").resolve(), skill.resolve())
-        self.assertEqual(sorted(path.name for path in self.home.iterdir() if path.is_dir() and path.name not in ("AppData", ".npm")),
-                         [".agents", ".claude"], "the installer made folders for agents this person does not use")
+        # Later, for another one: the line at the end of references/setup.md.
+        more = re.search(r"skills add \S+ -g -y (-a claude-code .*)$", (ROOT / "skills/browser-sense/references/setup.md")
+                         .read_text(encoding="utf-8"), re.M).group(1).split()
+        self.assertIn("antigravity", more)
+        self.assertEqual(install(self.root / "codex", *more, CODEX_THREAD_ID="one"), [".agents", ".claude", ".gemini"])
 
         installed = (sys.executable, str(skill / "scripts/pw.py"))
         report = json.loads(self.pw("setup", "--json", command=installed))

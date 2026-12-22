@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>browser-sense: give your agent ears</title>
-<meta name="description" content="Stop telling your coding agent “done”. It hears what happens in the browser and carries on. A skill for Claude Code and Codex.">
+<meta name="description" content="Stop telling your coding agent “done”. It hears what happens in the browser and carries on. A skill for Claude Code, Codex and Antigravity.">
 <link rel="canonical" href="https://veer376.github.io/browser-sense/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://veer376.github.io/browser-sense/">
 <meta property="og:title" content="Give your agent ears">
-<meta property="og:description" content="Stop telling your coding agent “done”. It hears what happens in the browser and carries on. A skill for Claude Code and Codex.">
+<meta property="og:description" content="Stop telling your coding agent “done”. It hears what happens in the browser and carries on. A skill for Claude Code, Codex and Antigravity.">
 <meta property="og:image" content="https://veer376.github.io/browser-sense/media/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -117,7 +117,7 @@
       <p>Stop typing “done”. When somebody replies, a build finishes or you sign in, your agent hears it in the browser and carries on.</p>
       <p>Want a say? Write to it right there in the page. It reads that before its next click.</p>
       <a class="button" id="first" href="#setup" data-copy>Copy the prompt</a>
-      <small>Free. For Claude Code and Codex, on Mac, Windows and Linux.</small>
+      <small>Free. For Claude Code, Codex and Antigravity, on Mac, Windows and Linux.</small>
     </div>
     <div class="stage">
       <div class="perch" id="perch"></div>
@@ -139,7 +139,7 @@
     <div class="wrap sense">
       <div class="intro">
         <h2>Ears that let it sleep</h2>
-        <p>Agents usually wait by looking again and again, and every look costs tokens. browser-sense leaves a small listener in the page instead. In Claude Code your agent stops working, and the change itself wakes it up. In Codex the command simply waits.</p>
+        <p>Agents usually wait by looking again and again, and every look costs tokens. browser-sense leaves a small listener in the page instead. In Claude Code and Antigravity your agent stops working, and the change itself wakes it up. In Codex the command simply waits.</p>
       </div>
       <figure class="launch" id="film">
         <video class="film wide" width="1600" height="900" poster="media/film.jpg" muted loop playsinline controls preload="none" aria-label="The film. You sign up on a page, and your agent carries on by itself. Before, you had to tell it. It ends with: Give your agent ears.">
@@ -217,9 +217,10 @@
     <div class="wrap">
       <h2>Paste this into your agent</h2>
       <div class="prompt">
-<pre id="prompt">Install the browser-sense skill and set it up with me. Run:
-npx -y skills add Veer376/browser-sense -g -y -a claude-code -a codex
-Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
+<pre id="prompt">Install the browser-sense skill for yourself and set it up with me. Run:
+npx -y skills add Veer376/browser-sense -g -y
+Then follow ~/.agents/skills/browser-sense/references/setup.md
+When it works, ask me whether my other coding agents should get it too.</pre>
         <button class="button" id="copy" data-copy>Copy the prompt</button>
       </div>
       <ol class="next">

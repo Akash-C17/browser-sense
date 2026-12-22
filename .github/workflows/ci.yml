@@ -77,6 +77,7 @@ jobs:
       run:
         shell: ${{ matrix.shell }}
     env:
+      CLAUDECODE: '1'
       CLAUDE_CODE_SESSION_ID: somebody-new
       PYTHONUTF8: '0'
     steps:
@@ -86,7 +87,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npx -y skills add ./ -g -y -a claude-code -a codex
+      - run: npx -y skills add ./ -g -y
       - run: python "$HOME/.agents/skills/browser-sense/scripts/pw.py" setup
       - run: ~/.local/bin/pw open --headed https://veer376.github.io/browser-sense/hello/
       - run: ~/.local/bin/pw listen start '#thread' --name hello --on added --key data-id --new-at end

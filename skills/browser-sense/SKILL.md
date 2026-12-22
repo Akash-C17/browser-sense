@@ -11,8 +11,8 @@ One command, `pw`, drives a real Chrome browser. It gives you hands, eyes and ea
 
 - **First use:** follow [references/setup.md](references/setup.md) with the person. If `pw doctor` says "Ready", that is done.
 - **`pw: command not found`:** call it by its full name, `~/.local/bin/pw`. If `pw` belongs to another program, this skill is `~/.local/bin/browser-sense`. If neither exists, run setup.
-- **Codex:** run every `pw` command outside the sandbox (request escalated permissions). The sandbox blocks the network, `~/.local` and Chrome.
-- **Sessions:** in Claude Code and Codex, each conversation has its own browser session. If you are a subagent, or `pw` reports no session identity, add the same `--session=<name>` to every command.
+- **Codex and Antigravity:** run every `pw` command outside the sandbox, which blocks Chrome. Codex: request escalated permissions. Antigravity: `BypassSandbox`.
+- **Sessions:** in Claude Code, Codex and Antigravity, each conversation has its own browser session. If you are a subagent, or `pw` reports no session identity, add the same `--session=<name>` to every command.
 
 ## Which browser
 

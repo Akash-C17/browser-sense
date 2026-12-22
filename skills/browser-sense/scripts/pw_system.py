@@ -185,6 +185,18 @@ def profile_in_use(folder: Path) -> bool:
     return holder.isdigit() and running(int(holder))
 
 
+def in_mac_sandbox() -> bool:
+    """Antigravity leaves no variable behind that says so, but macOS knows."""
+    if not MAC:
+        return False
+    import ctypes
+
+    try:
+        return ctypes.CDLL(None).sandbox_check(os.getpid(), None, 0) == 1
+    except (AttributeError, OSError):
+        return False
+
+
 def open_in_chrome(url: str) -> bool:
     if MAC:
         return subprocess.run(["/usr/bin/open", "-a", "Google Chrome", url], check=False).returncode == 0

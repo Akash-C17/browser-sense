@@ -49,6 +49,7 @@ PAIR_SECONDS = 600
 CHECK_SESSION = "setup-check"
 # The self-test must not claim its session for one conversation: the next one repeats it.
 IDENTITY = (
+    "ANTIGRAVITY_CONVERSATION_ID",
     "CLAUDE_CODE_SESSION_ID",
     "CODEX_SESSION_ID",
     "CODEX_THREAD_ID",
@@ -74,15 +75,17 @@ class SetupProblem(RuntimeError):
 
 
 def sandbox_problem(env: dict[str, str]) -> str | None:
-    """Codex and Claude Code can run commands in a sandbox where Chrome cannot start; say so at once."""
+    """Agents can run commands in a sandbox where Chrome cannot start; say so at once."""
     if env.get("CODEX_SANDBOX") or env.get("CODEX_SANDBOX_NETWORK_DISABLED"):
         agent, how = "Codex", "request escalated permissions for it"
+    elif env.get("ANTIGRAVITY_CONVERSATION_ID") and system.in_mac_sandbox():
+        agent, how = "Antigravity", "set BypassSandbox to true for it"
     elif env.get("SANDBOX_RUNTIME"):
         agent, how = "Claude Code", "turn the sandbox off for this one command"
     else:
         return None
     return (
-        f"{agent} ran this command inside its sandbox, which blocks the network, ~/.local and Chrome. "
+        f"{agent} ran this command inside its sandbox, which blocks Chrome and often the network and ~/.local. "
         f"Run the same command again outside the sandbox ({how})."
     )
 

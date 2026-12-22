@@ -80,6 +80,9 @@ def _owner(env: dict[str, str]) -> str | None:
     codex_id = (env.get("CODEX_THREAD_ID") or env.get("CODEX_SESSION_ID") or "").strip()
     if codex_id:
         return "codex:" + codex_id
+    antigravity_id = env.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+    if antigravity_id:
+        return "antigravity:" + antigravity_id
     claude_id = env.get("CLAUDE_CODE_SESSION_ID", "").strip()
     return "claude:" + claude_id if claude_id else None
 
@@ -95,9 +98,12 @@ def _session_default(env: dict[str, str]) -> str | None:
     if thread_id:
         normalized = re.sub(r"[^A-Za-z0-9._-]", "-", thread_id)
         return _validate_session(f"codex-{normalized}")
+    # Short, because Chrome shows it as the tab group's name.
+    antigravity_id = env.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+    if antigravity_id:
+        return "agy-" + hashlib.sha256(antigravity_id.encode()).hexdigest()[:12]
     claude_id = env.get("CLAUDE_CODE_SESSION_ID", "").strip()
     if claude_id:
-        # Short, because Chrome shows it as the tab group's name.
         return "claude-" + hashlib.sha256(claude_id.encode()).hexdigest()[:12]
     return None
 

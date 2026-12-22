@@ -26,7 +26,7 @@ python "$HOME/.agents/skills/browser-sense/scripts/pw.py" setup
 If the skill is installed somewhere else, run the `scripts/pw.py` that belongs to the folder this page is in.
 
 - It takes under a minute on a normal connection. Allow 5 minutes for the first run.
-- In Codex, run it outside the sandbox (request escalated permissions), like every `pw` command after it.
+- In Codex and Antigravity, run it outside the sandbox, like every `pw` command after it. In Codex you request escalated permissions, in Antigravity you set `BypassSandbox` to true.
 - It downloads Microsoft's Playwright CLI and its small video encoder, puts Pillow in a private Python folder, and adds the command `pw` to `~/.local/bin`. It needs no admin rights and changes nothing else. Then it tests everything in a separate browser that closes itself. To see for yourself before you run it, read [scripts/pw_setup.py](../scripts/pw_setup.py).
 
 Every line should start with ✓. If a line starts with ✗, it says what to do. **Ask** before you install Node.js or Google Chrome for the person, then run setup again. It keeps what already works.
@@ -53,7 +53,7 @@ Then run this. It opens the page in their Chrome, waits until the token is copie
 ~/.local/bin/pw pair --install
 ```
 
-It waits up to 10 minutes. Run it as a background command if your harness wakes you when a background command exits (Claude Code does). Otherwise run it in the foreground with a `--timeout` your harness allows, and run it again if it ends with exit code 124.
+It waits up to 10 minutes. Run it as a background command if your harness wakes you when a background command exits (Claude Code and Antigravity do). Otherwise run it in the foreground with a `--timeout` your harness allows, and run it again if it ends with exit code 124.
 
 - **It ends with exit code 0:** their Chrome is connected, and `pw doctor` calls it "your own Chrome". Go on to step 3.
 - **They say "skip":** stop the command and go on to step 3. Everything works in a separate browser too. [logins.md](logins.md) says how to use logins there, and how to connect their Chrome later.
@@ -98,6 +98,14 @@ Then tell the person, in a few short lines:
 - that a gold light around a page means you are working in it, and that the button in its corner is for telling you something while you work
 - an example of what to ask next, such as "open my site on a phone-sized screen and record the checkout" or "watch this page and tell me when the build finishes"
 - once, that if they find it useful, a star at https://github.com/Veer376/browser-sense helps other people find it. Do not star it for them.
+
+Last, **ask** whether another coding agent on this computer should get browser-sense too. If they name some, add only those:
+
+```bash
+npx -y skills add Veer376/browser-sense -g -y -a claude-code -a codex -a antigravity -a antigravity-cli -a cursor
+```
+
+Leave out the names they did not ask for. For an agent that is not in this line, use its name from [the installer's list](https://github.com/vercel-labs/skills/blob/main/docs/agents.md). The setup above counts for all of them, so they can start right away.
 
 ## If something goes wrong
 

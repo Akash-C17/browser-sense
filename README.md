@@ -10,21 +10,22 @@
 </p>
 <p align="center"><sub>Left: it hears you sign up (<a href="https://veer376.github.io/browser-sense/#film">watch with sound</a>). Right: you step in while it works.</sub></p>
 
-A skill for Claude Code and Codex, on Mac, Windows and Linux. You paste one prompt, and your agent gets a real Chrome it can use.
+A skill for Claude Code, Codex and Antigravity, on Mac, Windows and Linux. You paste one prompt, and your agent gets a real Chrome it can use.
 
-- **Ears.** It hears when something on the page changes, and then acts. In Claude Code it sleeps until that happens.
+- **Ears.** It hears when something on the page changes, and then acts. In Claude Code and Antigravity it sleeps until that happens.
 - **You can step in.** Write to it in a small chat in the page, and it reads that before its next click.
 - **Hands.** It clicks, types, fills in forms and uploads files.
 - **Eyes.** It takes screenshots, records video, and turns a few seconds of motion into one picture it can read.
 
 ## Set it up
 
-Paste this into Claude Code or Codex:
+Paste this into Claude Code, Codex or Antigravity:
 
 ```text
-Install the browser-sense skill and set it up with me. Run:
-npx -y skills add Veer376/browser-sense -g -y -a claude-code -a codex
+Install the browser-sense skill for yourself and set it up with me. Run:
+npx -y skills add Veer376/browser-sense -g -y
 Then follow ~/.agents/skills/browser-sense/references/setup.md
+When it works, ask me whether my other coding agents should get it too.
 ```
 
 It takes about three minutes:
@@ -52,7 +53,7 @@ pw listen start '#messages' --name inbox --on added
 pw listen next inbox --timeout 30m
 ```
 
-`listen next` stays quiet until something changes. Then it prints what changed and exits. That wakes Claude Code up, so it can sleep in the meantime. In Codex the command waits until there is news. Changes that happen while your agent is busy wait in line, and your agent's own clicks do not count. [How listening works](skills/browser-sense/references/listening.md)
+`listen next` stays quiet until something changes. Then it prints what changed and exits. That wakes Claude Code and Antigravity up, so they can sleep in the meantime. In Codex the command waits until there is news. Changes that happen while your agent is busy wait in line, and your agent's own clicks do not count. [How listening works](skills/browser-sense/references/listening.md)
 
 ## Step in while it works
 

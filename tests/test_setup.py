@@ -68,6 +68,20 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(pw.extract_session(["snapshot"], env)[0], "codex-inner")
         self.assertEqual(pw._owner(env), "codex:inner")
 
+    def test_antigravity_conversations_get_their_own_session(self):
+        first, _, explicit = pw.extract_session(["snapshot"], {"ANTIGRAVITY_CONVERSATION_ID": "one"})
+        again, _, _ = pw.extract_session(["snapshot"], {"ANTIGRAVITY_CONVERSATION_ID": "one"})
+        other, _, _ = pw.extract_session(["snapshot"], {"ANTIGRAVITY_CONVERSATION_ID": "two"})
+        self.assertRegex(first, r"^agy-[0-9a-f]{12}$")
+        self.assertEqual(first, again)
+        self.assertNotEqual(first, other)
+        self.assertFalse(explicit)
+
+    def test_antigravity_started_from_claude_code_is_antigravity(self):
+        env = {"CLAUDE_CODE_SESSION_ID": "outer", "ANTIGRAVITY_CONVERSATION_ID": "inner"}
+        self.assertTrue(pw.extract_session(["snapshot"], env)[0].startswith("agy-"))
+        self.assertEqual(pw._owner(env), "antigravity:inner")
+
 
 class BrowserChoiceTests(EmptyHome):
     def test_a_new_user_gets_a_separate_browser(self):
@@ -118,6 +132,24 @@ class SandboxTests(EmptyHome):
                     self.assertIn("inside its sandbox", err)
                     self.assertIn(words, err)
                     self.assertNotIn("unknown_failure", err)
+
+    def test_antigravity_is_told_only_when_macos_says_it_is_in_a_sandbox(self):
+        env = {"ANTIGRAVITY_CONVERSATION_ID": "one"}
+        for inside in (True, False):
+            with self.subTest(inside=inside), mock.patch.object(pw.setup.system, "in_mac_sandbox", return_value=inside):
+                problem = pw.setup.sandbox_problem(env)
+                self.assertEqual(bool(problem), inside)
+        self.assertIsNone(pw.setup.sandbox_problem({}))
+        with mock.patch.object(pw.setup.system, "in_mac_sandbox", return_value=True):
+            self.assertIn("BypassSandbox", pw.setup.sandbox_problem(env))
+
+    @unittest.skipUnless(sys.platform == "darwin", "asks macOS")
+    def test_macos_knows_whether_a_command_is_in_a_sandbox(self):
+        ask = [sys.executable, "-c", "import pw_system; print(pw_system.in_mac_sandbox())"]
+        env = {**os.environ, "PYTHONPATH": str(Path(pw.__file__).parent), "PYTHONDONTWRITEBYTECODE": "1"}
+        inside = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", *ask],
+                                env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(inside.stdout.strip(), "True")
 
     def test_help_works_anywhere(self):
         code, out, _ = self.run_pw("--help", CODEX_SANDBOX="seatbelt")

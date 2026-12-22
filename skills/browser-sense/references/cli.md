@@ -44,7 +44,7 @@ A target is a ref from the latest snapshot (`e12`), a CSS selector or a Playwrig
 ## Sessions
 
 - One conversation has one browser session, and `pw` runs its commands one at a time.
-- Claude Code and Codex tell `pw` which conversation is calling. Elsewhere, add the same `--session=<name>` to every command.
+- Claude Code, Codex and Antigravity tell `pw` which conversation is calling. Elsewhere, add the same `--session=<name>` to every command.
 - Another conversation cannot use your session, and you cannot use theirs. If `pw` says a session belongs to someone else, pick your own name. Do not work around it. `pw close` frees the name.
 - Use tabs in your session for separate pages. Use a second `--session=<name>` when two things must happen at the same time.
 
