@@ -984,7 +984,7 @@ def stop_video(args: list[str], session: str, env: dict[str, str]) -> int | None
     if index is None or args[index] != "video-stop" or "--json" in args or "--raw" in args:
         return None
     result = run_upstream(args, session, env, capture=True)
-    links = re.findall(r"\[Video\]\(([^)]+)\)", result.stdout)
+    links = re.findall(r"^- \[Video\]\((.+)\)$", result.stdout, re.M)  # one per line; a name may hold brackets
     if result.returncode or not links:
         _emit_result(result, env)
         return result.returncode
