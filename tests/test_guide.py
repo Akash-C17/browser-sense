@@ -146,6 +146,19 @@ class MailTests(unittest.TestCase):
             with self.assertRaises(pw.NoteFirst), pw._turn("mine", "observe", environment, "click"):
                 self.fail("it clicked before the agent read the note")
 
+    def test_a_field_that_lost_the_focus_to_the_person_is_not_a_failure(self):
+        lost = subprocess.CompletedProcess([], 1, f"### Error\nError: {pw.FOCUS_LOST}\n", "")
+        self.assertIn(pw.FOCUS_LOST, pw._replace_code({"target": "e1", "text": "x", "submit": False}))
+        with mock.patch.object(pw, "_lock_root", return_value=self.root), \
+                mock.patch.object(pw, "_run_generated_code", return_value=lost), \
+                mock.patch.object(notes.time, "sleep"):
+            self.assertEqual(self.printed(lambda: pw.replace(["#name", "Maya"], "mine", {}))[0], 1, "nobody is there")
+            self.show()
+            self.assertEqual(self.printed(lambda: pw.replace(["#name", "Maya"], "mine", {}))[0], 1, "nobody wrote")
+            self.put("in-1-a.json", {"text": "stop", "at": 1})
+            with self.assertRaisesRegex(pw.NoteFirst, "Not done: `replace`. The person wrote to you"):
+                pw.replace(["#name", "Maya"], "mine", {})
+
     def test_a_command_that_was_stopped_says_how_far_it_got(self):
         environment = home(self.root)
         with mock.patch.object(pw, "_lock_root", return_value=self.root), \
@@ -215,7 +228,8 @@ tab.session._onBindingCalled({name: 'theirs', payload: 'not json'});
 assert.deepEqual(tab.passed, ['theirs']);
 tab.tell({type: 'ready'});
 assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'browser.json'))).pid, process.pid);
-assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
+const mode = place => process.platform === 'win32' ? 'private' : fs.statSync(place).mode & 0o777;
+assert.ok(['private', 0o700].includes(mode(folder)));
 assert.equal(tab.last('intro'), true);
 tab.tell({type: 'draft', text: 'he', open: true, focused: true, active: true});
 assert.deepEqual(files('typing'), ['typing']);
@@ -226,7 +240,8 @@ tab.tell({type: 'draft', text: '', open: true, focused: true, active: false});
 assert.deepEqual(files('typing'), []);
 const [name] = files('in-');
 const note = JSON.parse(fs.readFileSync(path.join(folder, name)));
-assert.deepEqual([note.text, note.tab, fs.statSync(path.join(folder, name)).mode & 0o777], ['hello', null, 0o600]);
+assert.deepEqual([note.text, note.tab], ['hello', null]);
+assert.ok(['private', 0o600].includes(mode(path.join(folder, name))));
 assert.deepEqual(tab.last('talk').map(line => [line.from, line.text, line.read]), [['person', 'hello', false]]);
 fs.rmSync(path.join(folder, name));
 await until(() => tab.last('talk')[0].read);

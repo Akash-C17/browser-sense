@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -39,6 +40,19 @@ def speak_utf8() -> None:
         for stream in (sys.stdin, sys.stdout, sys.stderr):
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+def as_typed(words: list[str], env: dict[str, str]) -> list[str]:
+    """Git Bash turns a word like `/help` into `C:/Program Files/Git/help` on its way here. Turn it back.
+
+    `/c/Users/...` and `/tmp/...` are real places, and it translates those correctly.
+    """
+    tool = shutil.which("cygpath", path=env.get("PATH")) if WINDOWS and env.get("MSYSTEM") else None
+    if not tool:
+        return words
+    root = Path(tool).parents[2].as_posix()  # C:/Program Files/Git/usr/bin/cygpath.exe
+    return [re.sub(rf"^(--?[\w-]+=)?{re.escape(root)}/", lambda found: (found[1] or "") + "/", word, flags=re.I)
+            for word in words]
 
 
 # --------------------------------------------------------------------------

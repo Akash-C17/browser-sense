@@ -168,6 +168,8 @@ class WindowsCommandTests(unittest.TestCase):
         places = self.heard(str(bash), "-c", "~/.local/bin/pw -s=x upstream eval /tmp/a.png --filename=/c/Users/a.js --to=/nowhere/b")
         self.assertRegex(places[1], r"(?i)^[A-Z]:/.*/a\.png$")
         self.assertEqual([place.lower() for place in places[2:]], ["--filename=c:/users/a.js", "--to=/nowhere/b"])
+        self.assertEqual(self.heard(str(bash), "-c", f'"{Path(sys.executable).as_posix()}" "{pw.__file__}" -s=x upstream eval /help'),
+                         ["eval", "/help"], "without the command, as in the first line of the setup")
 
     def test_the_exit_code_comes_through(self):
         result = subprocess.run([str(self.home / ".local/bin/pw.exe"), "tab-select", "1"], env=self.env, capture_output=True)

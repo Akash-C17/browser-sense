@@ -215,24 +215,6 @@ def _is_stale(path: Path) -> bool:
 
 
 WINDOWS_MARK = "# browser-sense"
-# Git Bash turns every argument that starts with a slash into a Windows path, also the text of
-# `pw type e5 "/help"`. This starts `pw.exe` without that, and translates only real places.
-GIT_BASH = """#!/bin/sh
-# browser-sense
-left=$#
-while [ "$left" -gt 0 ]; do
-  word=$1 option=
-  shift
-  case $word in --*=/*) option=${word%%=*}= word=${word#*=} ;; esac
-  case $word in
-    /tmp/*) word=$(cygpath -m -- "$word") ;;
-    /[a-zA-Z]/*) [ -d "$(printf %.3s "$word")" ] && word=$(cygpath -m -- "$word") ;;
-  esac
-  set -- "$@" "$option$word"
-  left=$((left - 1))
-done
-MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' exec "$0.exe" "$@"
-"""
 
 
 def windows_program(code: str) -> bytes:
@@ -257,7 +239,6 @@ def _install_command(target: Path) -> None:
     if system.WINDOWS:
         target.with_suffix(".exe").write_bytes(windows_program(
             f"{WINDOWS_MARK}\n# {ADAPTER}\nimport runpy\nrunpy.run_path({str(ADAPTER)!r}, run_name='__main__')\n"))
-        target.write_bytes(GIT_BASH.encode())
         return
     if not os.access(ADAPTER, os.X_OK):
         ADAPTER.chmod(ADAPTER.stat().st_mode | 0o755)
@@ -274,7 +255,7 @@ def ensure_command() -> tuple[str, str]:
         ours = is_ours(target)
         if ours and not _is_outdated(target):
             return _typed(name, target), "already there"
-        taken = target.exists() or target.is_symlink() or target.with_suffix(".exe").exists()
+        taken = any(path.exists() or path.is_symlink() for path in (target, target.with_suffix(".exe")))
         if not ours and not _is_stale(target) and (taken or found and not is_ours(Path(found))):
             continue
         try:

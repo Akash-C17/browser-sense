@@ -38,6 +38,7 @@ EXTENSION_INSTALL_URL = (
 ATTACH_TIMEOUT_SECONDS = 60.0
 TILE_AREA = 320 * 240  # contact-sheet cell, in pixels
 TILE_SIDE = 640
+FOCUS_LOST = "target did not retain focus"
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 GLOBAL_COMMANDS = {
     "close-all",
@@ -693,6 +694,8 @@ def replace(raw_args: list[str], session: str, env: dict[str, str]) -> int:
         env,
     )
     if result.returncode != 0:
+        if FOCUS_LOST in result.stdout + result.stderr:
+            _was_it_the_person(session, "replace")
         _emit_result(result, env)
         return result.returncode
     try:
@@ -1509,6 +1512,16 @@ class NoteFirst(Exception):
     """The person has something to say, so the agent's next step has to wait."""
 
 
+def _was_it_the_person(session: str, command: str) -> None:
+    """A field that loses the focus can mean that they have just opened the chat, and start to write."""
+    mail = _mail(session)
+    for _ in range(4 if mail.on_screen() else 0):
+        reason = mail.person_first()
+        if reason:
+            raise NoteFirst(f"Not done: `{command}`. {reason} Then look at the page and decide again what to do.")
+        time.sleep(notes.LOOK_SECONDS)
+
+
 @contextlib.contextmanager
 def _turn(session: str | None, command: str, env: dict[str, str], effect: str | None = None):
     """The session is ours, the person has nothing to say first, and `pw listen` knows it was us."""
@@ -1684,7 +1697,7 @@ def _main(argv: list[str] | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    raw = list(argv if argv is not None else sys.argv[1:])
+    raw = list(argv) if argv is not None else system.as_typed(sys.argv[1:], dict(os.environ))
     source_env = dict(os.environ)
     try:
         session, cleaned, _ = extract_session(raw, source_env, required=False)

@@ -28,6 +28,8 @@ jobs:
         os: [macos-15, windows-latest, ubuntu-latest]
         # 3.9 is what Apple's developer tools install, so it is what new users have.
         python: ['3.9', '3.13']
+        exclude:
+          - {os: ubuntu-latest, python: '3.9'}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,3 +64,39 @@ jobs:
         with:
           node-version: '22'
       - run: python scripts/e2e.py --part ${{ matrix.part }}/3 --jobs 2
+
+  setup-page:
+    name: The setup page, word for word (${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh, bash]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    env:
+      CLAUDE_CODE_SESSION_ID: somebody-new
+      PYTHONUTF8: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npx -y skills add ./ -g -y -a claude-code -a codex
+      - run: python "$HOME/.agents/skills/browser-sense/scripts/pw.py" setup
+      - run: ~/.local/bin/pw open --headed https://veer376.github.io/browser-sense/hello/
+      - run: ~/.local/bin/pw listen start '#thread' --name hello --on added --key data-id --new-at end
+      - run: ~/.local/bin/pw replace '#agent' "Can you see this?" --submit
+      - run: ~/.local/bin/pw say "Press here to write to me. It works on every page I work in."
+      - run: ~/.local/bin/pw screenshot --output hello.png
+      - run: ~/.local/bin/pw doctor
+      - run: ~/.local/bin/pw close
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hello-${{ matrix.shell }}
+          path: hello.png

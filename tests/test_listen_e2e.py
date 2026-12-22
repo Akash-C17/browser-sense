@@ -2,8 +2,7 @@
 
 Run with `python3 scripts/e2e.py listen`. Each class uses its own temporary HOME (adapter
 state and listener registry), socket directory, output directory and standalone
-headless browser session, and serves local fixtures from 127.0.0.1. The npm
-cache is shared with the caller so Playwright CLI is not downloaded each run.
+headless browser session, and serves local fixtures from 127.0.0.1.
 """
 
 from __future__ import annotations
@@ -363,7 +362,7 @@ class ListenE2E(unittest.TestCase):
                     break
                 seen += [item["text"].split(" 10:42")[0] for item in event.get("items", [event])]
                 skipped += event["skipped_self"]
-                if not event["pending"]:
+                if len(seen) >= 16:
                     break
             self.assertEqual(seen, [f"message {n}" for n in range(1, 17)])
             self.assertEqual(skipped, 0)

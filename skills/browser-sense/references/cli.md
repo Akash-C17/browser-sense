@@ -78,6 +78,10 @@ Set these as environment variables when the default does not fit.
 | `PW_ATTACH_TIMEOUT` | Seconds to wait for the person's own Chrome to connect. Default 60. |
 | `PW_PLAYWRIGHT_CLI` | Another Playwright CLI command. This skill is tested with `@playwright/cli@0.1.19`. |
 
+## In PowerShell
+
+Put code and texts in single quotes, and write a single quote inside them twice. Use no double quotes inside: older versions of PowerShell lose them on the way. For longer code, use `pw run-code --filename=<file.js>`.
+
 ## When something fails
 
 1. Read the message. Most of them say what to do.

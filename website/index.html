@@ -109,7 +109,7 @@
       <h1>Give your agent hands, eyes and ears</h1>
       <p>A skill for Claude Code and Codex. You paste one prompt, and your agent gets a real browser it can click in, watch and listen to.</p>
       <a class="button" id="first" href="#setup" data-copy>Copy the prompt</a>
-      <small>Free and open source. Works on a Mac.</small>
+      <small>Free and open source. Works on Mac, Windows and Linux.</small>
     </div>
     <div class="stage">
       <div class="perch" id="perch"></div>
@@ -218,7 +218,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
         <li><b>You connect your Chrome</b><span>Add Microsoft's Playwright Extension and copy its token. Your agent opens the page and notices the copy.</span></li>
         <li><b>You say hello</b><span>A page opens. Write something there, and your agent wakes up and answers you.</span></li>
       </ol>
-      <p>You need a Mac, Google Chrome and Node.js 20 or newer. If something is missing, your agent will tell you.</p>
+      <p>You need Google Chrome, Node.js 20 or newer and Python 3.9 or newer. If something is missing, your agent will tell you.</p>
     </div>
   </section>
 
@@ -227,7 +227,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
       <h2>Good to know</h2>
       <dl>
         <div><dt>Does it use my logins?</dt><dd>Yes, once you have connected your Chrome. It works there in tabs of its own. If you would rather not, say “skip” during setup, and it uses a separate browser that knows nothing about you.</dd></div>
-        <div><dt>What does it put on my Mac?</dt><dd>About 80 MB in your own folders: Microsoft's Playwright CLI, a video encoder and a picture library. No admin rights, and nothing keeps running once your agent has closed the browser. <a href="https://github.com/Veer376/browser-sense/blob/main/skills/browser-sense/references/setup.md#remove-it">How to remove it</a></dd></div>
+        <div><dt>What does it put on my computer?</dt><dd>About 45 MB in your own folders: Microsoft's Playwright CLI, a video encoder and a picture library. No admin rights, and nothing keeps running once your agent has closed the browser. <a href="https://github.com/Veer376/browser-sense/blob/main/skills/browser-sense/references/setup.md#remove-it">How to remove it</a></dd></div>
         <div><dt>What does it send?</dt><dd>browser-sense itself sends nothing. What your agent looks at goes to the company behind it, such as Anthropic or OpenAI, like everything else it reads. The skills installer counts installs without knowing who you are, and you can switch that off.</dd></div>
         <div><dt>Is this not just Playwright?</dt><dd>It is built on Playwright CLI, and nearly all of its commands still work. browser-sense adds the setup, the listening, the pictures of movement, the chat where you can step in, and a separate session for each conversation.</dd></div>
       </dl>

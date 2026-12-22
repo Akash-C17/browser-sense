@@ -17,11 +17,17 @@ Before the first command, tell the person: "This takes about three minutes, and 
 python3 ~/.agents/skills/browser-sense/scripts/pw.py setup
 ```
 
+On Windows:
+
+```bash
+python "$HOME/.agents/skills/browser-sense/scripts/pw.py" setup
+```
+
 If the skill is installed somewhere else, run the `scripts/pw.py` that belongs to the folder this page is in.
 
 - It takes under a minute on a normal connection. Allow 5 minutes for the first run.
 - In Codex, run it outside the sandbox (request escalated permissions), like every `pw` command after it.
-- It downloads Microsoft's Playwright CLI and its small video encoder, puts Pillow in a private Python folder, and links the command `pw` in `~/.local/bin`. It needs no admin rights and changes nothing else. Then it tests everything in a separate browser that closes itself. To see for yourself before you run it, read [scripts/pw_setup.py](../scripts/pw_setup.py).
+- It downloads Microsoft's Playwright CLI and its small video encoder, puts Pillow in a private Python folder, and adds the command `pw` to `~/.local/bin`. It needs no admin rights and changes nothing else. Then it tests everything in a separate browser that closes itself. To see for yourself before you run it, read [scripts/pw_setup.py](../scripts/pw_setup.py).
 
 Every line should start with ✓. If a line starts with ✗, it says what to do. **Ask** before you install Node.js or Google Chrome for the person, then run setup again. It keeps what already works.
 
@@ -57,7 +63,8 @@ It waits up to 10 minutes. Run it as a background command if your harness wakes 
 Open the page and listen to it:
 
 ```bash
-~/.local/bin/pw open --headed https://veer376.github.io/browser-sense/hello/ && ~/.local/bin/pw listen start '#thread' --name hello --on added --key data-id --new-at end
+~/.local/bin/pw open --headed https://veer376.github.io/browser-sense/hello/
+~/.local/bin/pw listen start '#thread' --name hello --on added --key data-id --new-at end
 ```
 
 Tell them: "A page just opened in the browser. Write something in it. I'll hear it."
@@ -97,10 +104,11 @@ Then tell the person, in a few short lines:
 | What you see | What to do |
 |---|---|
 | `ran this command inside its sandbox` | Run the same command outside the sandbox. |
-| `Node.js is missing` or `too old` | **Ask**, then install Node.js 20 or newer (`brew install node`, or nodejs.org). |
+| `Node.js is missing` or `too old` | **Ask**, then install Node.js 20 or newer (nodejs.org, `brew install node`, or on Windows `winget install OpenJS.NodeJS.LTS`). |
 | `Google Chrome is missing` | **Ask** the person to install it from google.com/chrome. |
-| `works on macOS for now` | It does not run on this system yet. Tell the person, and give them the link it prints. |
-| `python3` opens a window about developer tools | The person clicks Install there and waits for it to finish. |
+| On a Mac, `python3` opens a window about developer tools | The person clicks Install there and waits for it to finish. |
+| On Windows, `python` is not found or opens the Microsoft Store | **Ask**, then run `winget install Python.Python.3.13` and use a new terminal. |
+| On Linux, the clipboard cannot be read | **Ask**, then install `xclip`, or `wl-clipboard` on Wayland. |
 | A warning at Contact sheets or Video | Everything else works. Run setup again later to add it. |
 | `Chrome did not connect within 60s` | The extension is not in the Chrome profile they used last. They click into a window of the profile that has it, and you run `pw open` again. |
 | ✗ at Browser | Run `pw diagnose --failures`, fix what it names, and run setup again. |
@@ -111,7 +119,10 @@ Then tell the person, in a few short lines:
 ```bash
 npx -y skills remove browser-sense -g -y
 rm ~/.local/bin/pw
-rm -r ~/.local/share/browser-sense ~/.local/state/pw-adapter
+rm -r ~/.local/share/browser-sense
+rm -r ~/.local/state/pw-adapter
 ```
+
+On Windows the command is `~/.local/bin/pw.exe`. Playwright's video encoder, about 3 MB, is in a folder that other tools may share: `~/Library/Caches/ms-playwright`, on Windows `~/AppData/Local/ms-playwright`, on Linux `~/.cache/ms-playwright`.
 
 `pw unpair` first, if their own Chrome was connected. The person removes the Playwright Extension in Chrome themselves, at `chrome://extensions`.

@@ -15,5 +15,5 @@ Set both variables for every `pw` command of the task. If Dia does not connect, 
 The person installs the Playwright Extension in Dia, clicks its toolbar icon and copies the token on the page that opens, without pasting it into the chat. Then run:
 
 ```bash
-"<skill folder>/scripts/save_extension_token_from_clipboard.sh" dia
+pw pair --dia
 ```

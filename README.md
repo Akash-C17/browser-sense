@@ -10,7 +10,7 @@
 </p>
 <p align="center"><sub>Left: it hears you sign up (<a href="https://veer376.github.io/browser-sense/#film">watch with sound</a>). Right: you step in while it works.</sub></p>
 
-A skill for Claude Code and Codex, on a Mac for now. You paste one prompt, and your agent gets a real Chrome it can use.
+A skill for Claude Code and Codex, on Mac, Windows and Linux. You paste one prompt, and your agent gets a real Chrome it can use.
 
 - **Hands.** It clicks, types, fills in forms and uploads files.
 - **Eyes.** It takes screenshots, records video, and turns a few seconds of motion into one picture it can read.
@@ -33,7 +33,7 @@ It takes about three minutes:
 2. You add Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) to your Chrome and copy its token. Your agent opens the page for you, and notices when you have copied it.
 3. A page opens in your browser. Say hello there, and your agent wakes up and answers.
 
-You need a Mac, Google Chrome and Node.js 20 or newer. If something is missing, your agent will tell you.
+You need Google Chrome, Node.js 20 or newer and Python 3.9 or newer. If something is missing, your agent will tell you. Windows and Linux are new: every change is tested on both, but I work on a Mac myself, so [tell me](https://github.com/Veer376/browser-sense/issues) if something is off there.
 
 ## Things to ask for
 
@@ -76,15 +76,15 @@ The Playwright Extension lets your agent open tabs in your own Chrome, where you
 
 Would you rather keep it out? Say "skip" during setup. Your agent then uses a separate browser that knows none of your logins, or one that remembers only the sites you sign in to there. `pw unpair` takes you back to that at any time. [Both ways explained](skills/browser-sense/references/logins.md)
 
-## What it puts on your Mac
+## What it puts on your computer
 
 | What | Where | Size |
 |---|---|---|
 | The skill | `~/.agents/skills/browser-sense`, linked into `~/.claude/skills` | under 1 MB |
-| The command `pw` | `~/.local/bin/pw` | a link |
-| Microsoft's Playwright CLI | npm's own cache, `~/.npm` | about 60 MB |
-| Its video encoder | `~/Library/Caches/ms-playwright` | about 3 MB |
+| The command `pw` | `~/.local/bin/pw` | a link, or a small program on Windows |
+| Microsoft's Playwright CLI | `~/.local/share/browser-sense` | about 20 MB |
 | Pillow, which draws the contact sheets | `~/.local/share/browser-sense` | about 20 MB |
+| Playwright's video encoder | Playwright's cache folder | about 3 MB |
 
 No admin rights, no background service, no account. browser-sense itself sends nothing anywhere. What your agent looks at goes to the company behind it, such as Anthropic or OpenAI, like everything else it reads. The `skills` installer counts installs anonymously; put `DISABLE_TELEMETRY=1` in front of its command if you prefer not to be counted. [How to remove it all](skills/browser-sense/references/setup.md#remove-it)
 

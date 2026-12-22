@@ -24,6 +24,7 @@ class IsolationTests(unittest.TestCase):
         self.stack = contextlib.ExitStack()
         self.addCleanup(self.stack.close)
         self.stack.enter_context(mock.patch.object(pw, "_lock_root", return_value=self.root))
+        self.stack.enter_context(mock.patch.object(pw.setup, "own_folder", return_value=self.root))
         self.open_check = self.stack.enter_context(mock.patch.object(pw, "_session_is_open", return_value=False))
 
     def test_missing_identity_errors_but_diagnostics_work(self):
