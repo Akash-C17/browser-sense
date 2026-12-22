@@ -133,6 +133,8 @@ rm -r ~/.local/state/pw-adapter
 
 If it came as a Claude Code plugin, `claude plugin uninstall browser-sense` replaces the first line.
 
+If `pw` belonged to another program, setup named the command `browser-sense`: remove `~/.local/bin/browser-sense` and leave `pw` alone.
+
 On Windows the command is `~/.local/bin/pw.exe`. Playwright's video encoder, about 3 MB, is in a folder that other tools may share: `~/Library/Caches/ms-playwright`, on Windows `~/AppData/Local/ms-playwright`, on Linux `~/.cache/ms-playwright`.
 
 `pw unpair` first, if their own Chrome was connected. The person removes the Playwright Extension in Chrome themselves, at `chrome://extensions`.

@@ -454,6 +454,19 @@ class ListenE2E(unittest.TestCase):
         code, listing, _ = self.listen("list")
         self.assertEqual(listing["listeners"][0]["state"], "lost")
 
+    def test_a_message_is_not_lost_when_its_list_leaves_the_page_and_someone_looks(self):
+        self.start("css=#messages >> nth=0", "--name", "inbox", "--on", "added", "--debounce", "0")
+        self.page("() => { window.incoming('read me first'); return true; }")
+        self.page("() => { document.querySelector('#messages').remove(); return true; }")
+        for _ in range(2):
+            code, listing, _ = self.listen("list")
+            self.assertEqual((code, listing["listeners"][0]["state"], listing["listeners"][0]["pending"]), (0, "active", 1))
+        code, event = self.next("inbox")
+        self.assertEqual(code, 0, event)
+        self.assertTrue(event["text"].startswith("read me first"))
+        code, event = self.next("inbox")
+        self.assertEqual((code, event["reason"]), (3, "target_removed"))
+
     def test_background_tab_still_delivers(self):
         self.start("#messages", "--name", "inbox", "--on", "added", "--debounce", "0")
         self.ok("tab", "new", self.live.base + "/listen-csp.html")

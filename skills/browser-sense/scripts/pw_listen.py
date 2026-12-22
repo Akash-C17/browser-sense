@@ -1144,7 +1144,9 @@ def _wait(options: argparse.Namespace, bridge: Bridge) -> int:
                     _emit(build_event(dict(reply, dropped=dropped_new), kept, skipped_self))
                 # Recorded only after printing: a kill before this line repeats the
                 # batch on the next call instead of losing it.
-                entry.update(cursor=new_cursor, dropped_seen=dropped_total)
+                entry.update(cursor=new_cursor)
+                if kept:
+                    entry.update(dropped_seen=dropped_total)
                 save_registry(bridge.root, bridge.session, registry)
                 if kept:
                     return EXIT_EVENT
@@ -1178,7 +1180,7 @@ def _list(bridge: Bridge) -> int:
                 if item is None:
                     entry.update(state="lost", lost_reason="page_changed")
                     changed = True
-                elif item.get("health") == "lost":
+                elif item.get("health") == "lost" and not item.get("pending"):  # What it heard is read first.
                     entry.update(state="lost", lost_reason="target_removed")
                     changed = True
             row = {
@@ -1209,7 +1211,7 @@ def _list(bridge: Bridge) -> int:
 
 
 def live_listeners(bridge: Bridge, any_tab: bool) -> list[str]:
-    """Names of the listeners that work right now, in the current tab or in any. Call it under the session lock.
+    """Names of the listeners that work or hold unread changes, in the current tab or in any. Call it under the session lock.
 
     A page that cannot be asked keeps its listeners: ending one by mistake loses what it heard.
     """
@@ -1218,14 +1220,14 @@ def live_listeners(bridge: Bridge, any_tab: bool) -> list[str]:
     if not started:
         return []
     try:
-        reply = _call(bridge, list_code())
+        reply = _call(bridge, list_code(_cursors(registry)))
     except ListenError:
         return started if bridge.is_open() else []
     if reply.get("unsure"):
         return started
     return sorted(item["name"] for item in reply.get("listeners", [])
                   if item.get("instance") == registry.get(item.get("name"), {}).get("instance")
-                  and item.get("health") != "lost" and (any_tab or item.get("tab") == reply.get("current")))
+                  and (item.get("health") != "lost" or item.get("pending")) and (any_tab or item.get("tab") == reply.get("current")))
 
 
 def forget(root: Path, session: str) -> None:

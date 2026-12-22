@@ -229,6 +229,15 @@ class NextTests(unittest.TestCase):
         _, lines, _ = run_main(["next"], FakeBridge(self.root, [second]).bridge)
         self.assertEqual(lines[-1]["dropped"], 0)
 
+    def test_dropped_changes_are_still_reported_after_a_batch_of_the_agents_own_actions(self):
+        active_registry(self.root, "inbox")
+        listen.record_action(self.root, "test-session", 10.0, 11.0)
+        own = dict(self.items_reply({"seq": 1, "at": 10500, "kind": "added", "text": "mine"}), dropped=50)
+        other = dict(self.items_reply({"seq": 2, "at": 90000, "kind": "added", "text": "theirs"}), dropped=50)
+        fake = FakeBridge(self.root, [own, other])
+        code, lines, _ = run_main(["next", "inbox"], fake.bridge)
+        self.assertEqual((code, lines[-1]["text"], lines[-1]["dropped"]), (0, "theirs", 50))
+
     def test_batch_from_a_replaced_listener_is_ignored(self):
         active_registry(self.root, "inbox")
         stale = self.items_reply({"seq": 1, "kind": "added", "text": "old instance", "at": 1_000})
@@ -511,6 +520,24 @@ class StartListStopTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual((rows["inbox"]["state"], rows["inbox"]["pending"]), ("active", 2))
         self.assertEqual(rows["status"]["state"], "lost")
+
+    def test_list_keeps_a_listener_whose_element_is_gone_until_its_changes_were_read(self):
+        active_registry(self.root, "inbox")
+        gone = {"name": "inbox", "instance": "inst-inbox", "dropped": 0, "url": "http://x/", "tab": 0, "health": "lost"}
+        for pending, state in ((2, "active"), (0, "lost")):
+            fake = FakeBridge(self.root, [{"status": "ok", "unsure": False, "listeners": [dict(gone, pending=pending)]}])
+            _, lines, _ = run_main(["list"], fake.bridge)
+            row = lines[-1]["listeners"][0]
+            self.assertEqual((row["state"], row["health"], row["pending"]), (state, "lost", pending))
+            self.assertEqual(listen.load_registry(self.root, "test-session")["inbox"]["state"], state)
+
+    def test_a_listener_with_unread_changes_still_guards_its_page(self):
+        active_registry(self.root, "inbox")
+        gone = {"name": "inbox", "instance": "inst-inbox", "tab": 0, "health": "lost"}
+        for pending, names in ((1, ["inbox"]), (0, [])):
+            fake = FakeBridge(self.root, [{"status": "ok", "unsure": False, "current": 0,
+                                           "listeners": [dict(gone, pending=pending)]}])
+            self.assertEqual(listen.live_listeners(fake.bridge, any_tab=False), names)
 
     def test_stop_all_clears_state(self):
         active_registry(self.root, "inbox")
