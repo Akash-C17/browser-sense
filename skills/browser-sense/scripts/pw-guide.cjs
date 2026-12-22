@@ -173,6 +173,10 @@ function createGuide(folder, recorder) {
     else if (message.type === 'send') receive(view, String(message.text));
     else if (message.type === 'draft') {
       view.draft = {text: String(message.text).slice(0, LIMIT), open: !!message.open, focused: !!message.focused};
+      if (view.act === 'keys' && !view.announces && inChat(view)) {
+        view.announces = true;
+        send(view, {left: view.left});
+      }
       if (message.active) typing(true);
       else if (!view.draft.open || !view.draft.text && typingSince) typing(false);
       refresh();
@@ -190,6 +194,10 @@ function createGuide(folder, recorder) {
     look();
   }
 
+  // A long or slow text takes a while, and the person may write at the same time. While they are in
+  // the chat, the page hears of each key of the agent right before it comes. All others are theirs.
+  const inChat = view => !!view.draft?.open && view.draft.focused;
+
   // The person goes first. Right before each click and key of the agent, this looks whether they
   // are writing or have written something, and then it ends the agent's command.
   const stop = call => {
@@ -205,8 +213,8 @@ function createGuide(folder, recorder) {
     if (call) acts.add(call);
     if (!view) return;
     const before = view.act;
-    Object.assign(view, {act: kind, call});
-    if (await soon(send(view, {act: kind, at, must, keys})) !== 'writing') return;
+    Object.assign(view, {act: kind, call, left: keys?.length, announces: inChat(view)});
+    if (await soon(send(view, {act: kind, at, must, keys, left: view.announces ? view.left : undefined})) !== 'writing') return;
     view.act = before;
     stop(call);
   }
@@ -244,6 +252,12 @@ function createGuide(folder, recorder) {
           server.__pwGuide = true;
           server.instrumentation.addListener(listener, server);
         }
+        const {down} = page.keyboard;
+        page.keyboard.down = async function(...args) {
+          view.left -= 1;
+          if (view.act === 'keys' && view.announces) await soon(send(view, {left: view.left}));
+          return down.apply(this, args);
+        };
         const others = frameSession._onBindingCalled;
         frameSession._onBindingCalled = event => event.name === BINDING
           ? quietly(() => hear(view, event)) : others.call(frameSession, event);

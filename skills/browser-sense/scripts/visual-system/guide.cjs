@@ -132,6 +132,7 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
 
   let act = '';           // what the agent does right now: 'mouse', 'keys', 'script' or nothing
   let keys = null;        // the keys it is about to press, if known. All others are the person's
+  let left = 0;           // how many of them come later. The agent says it before each key
   let writing = false;    // the person has started a message
   let last = -Infinity;   // when they last did something in the chat
   let mine = false;       // their place is in the chat, also when the agent or a new page has the focus
@@ -238,10 +239,11 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
   };
   const onChat = event => handle[event.type](event);
 
-  // Is this the agent's next key? If both press the same one, it does not matter who gets which.
+  // Is this the agent's next key? If both press the same one at that moment, it does not matter
+  // who gets which: the agent's own comes right after, and then goes where theirs was meant to go.
   const pressed = ({key = '', code = ''}) => {
     if (act !== 'keys' || !keys) return act === 'keys';
-    const found = keys.length > 0 && (keys[0] === key || keys[0] === code);
+    const found = keys.length > left && (keys[0] === key || keys[0] === code);
     if (found) keys.shift();
     return found;
   };
@@ -408,11 +410,13 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
     if ('act' in message) {
       act = message.act;
       keys = message.keys || null;
+      left = 0;
       letThrough(act === 'mouse' && message.at);
       if (act) { shine(); leave(); }
       // Keys in a frame of the page do not pass by here, so the person gets the focus back at once.
       else if (mine && isOpen() && inFrame()) enter();
     }
+    if ('left' in message) left = message.left;
   };
   globalThis.pwGuide = apply;
 

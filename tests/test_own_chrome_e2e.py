@@ -162,7 +162,10 @@ class OwnChromeE2E(unittest.TestCase):
                 self.assertIn(self.page()["name"], ("", "Maya"))
 
     def test_the_person_writes_while_the_agent_types_a_long_text(self):
-        """Both use the same keyboard, so for a second or more their letters arrive mixed."""
+        """Both use the same keyboard, so for a second or more their letters arrive mixed.
+
+        The person is twice as fast as the fastest typist. If they were as fast as the agent, nobody
+        could say who pressed a letter that both press at the same moment."""
         self.ok("open", self.live.base + "/guide.html")
         self.live.opened = True
         self.person("await openBox(); await press('Escape')")
@@ -171,10 +174,27 @@ class OwnChromeE2E(unittest.TestCase):
         self.live.run("eval", "() => { document.getElementById('name').value = 'old'; return 1; }")
         done = self.while_the_agent(
             "for (let i = 0; i < 400 && !await page.evaluate(() => /The quick/.test(document.getElementById('name').value)); i++) await wait(10);"
-            f"await openBox(); await write('{told}', 5); await press('Enter')", "replace", "#name", text)
+            f"await openBox(); await write('{told}', 30); await press('Enter')", "replace", "#name", text)
         self.assertIn(done.returncode, (0, 4), done.stdout + done.stderr)
         self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], told)
         self.assertEqual(self.page()["name"], text)
+
+    def test_the_person_writes_the_same_letter_as_an_agent_that_types_slowly(self):
+        self.ok("open", self.live.base + "/guide.html")
+        self.live.opened = True
+        script = self.live.cwd / "script.js"
+        script.write_text("async page => { await page.focus('#name'); await page.keyboard.type('o'.repeat(40), {delay: 90}); }", encoding="utf-8")
+        told = "No, no, so good"
+        for chat in ("await press('Escape')", ""):  # it opens in the middle of the text, or was open before
+            with self.subTest(chat):
+                self.person(f"await openBox(); {chat}")
+                self.ok("eval", "() => { document.getElementById('name').value = ''; return 1; }")
+                done = self.while_the_agent(
+                    "for (let i = 0; i < 400 && !await page.evaluate(() => document.getElementById('name').value.length > 3); i++) await wait(10);"
+                    f"await openBox(); await write('{told}', 30); await press('Enter')", "run-code", f"--filename={script}")
+                self.assertIn(done.returncode, (0, 4), done.stdout + done.stderr)
+                self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], told)
+                self.assertEqual(self.page()["name"], "o" * 40)
 
     def test_a_press_on_the_chat_never_lands_on_the_page(self):
         """The page has its Pay button right under the button of the chat."""
