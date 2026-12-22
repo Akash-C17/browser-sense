@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import shlex
 import subprocess
 import time
 import unittest
@@ -17,6 +19,7 @@ import support
 from test_listen_e2e import E2E, LiveSession, last_json
 
 PERSON = (Path(__file__).parent / "person.js").read_text(encoding="utf-8")
+SKILL = (Path(__file__).parents[1] / "skills/browser-sense/SKILL.md").read_text(encoding="utf-8")
 
 
 @unittest.skipUnless(E2E, "Opt-in browser E2E (BROWSER_SENSE_E2E=1)")
@@ -105,8 +108,11 @@ class GuideE2E(unittest.TestCase):
         self.assertIn('"paid"', self.paid())
 
     def test_a_sign_in_wakes_the_agent_without_a_word(self):
-        self.ok("listen", "start", "--name", "signin", "--on", "added,text")
-        wait = self.live.spawn("listen", "next", "signin", "--timeout", "40s")
+        # The commands come from the skill's main page, so what an agent reads there is what is tested.
+        advice = next(line for line in SKILL.splitlines() if "need to sign in" in line)
+        start, following = (shlex.split(command)[1:] for command in re.findall(r"`(pw [^`]+)`", advice))
+        self.ok(*start)
+        wait = self.live.spawn(*following)
         self.eventually(lambda: "listening" in self.look()["is"], "the box never said that the agent listens")
         self.person("await page.evaluate(() => { location.href = location.pathname + '?signed-in'; }); await wait(300)")
         out, error = wait.communicate(timeout=20)

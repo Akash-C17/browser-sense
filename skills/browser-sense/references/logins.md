@@ -8,7 +8,7 @@ There are two browsers that know a login:
 | Preparation | Microsoft's Playwright Extension, once: two clicks and a copy | none |
 | Good for | nearly everything, also Google accounts, which often refuse a sign-in in automated browsers | keeping your work apart from their own tabs and accounts |
 
-If setup connected their Chrome, `pw open` already uses it and there is nothing to do. `pw doctor` says which browser is in use. If theirs is not connected, **ask** once which of the two they want. If the answer leaves it open, take the separate one: they only have to sign in.
+If setup connected their Chrome, `pw open` already uses it and there is nothing to do. Does a site there still ask for a sign-in? Ask the person to sign in in your tab, and wait for it like in steps 3 and 4 [below](#a-separate-browser-that-remembers). `pw doctor` says which browser is in use. If theirs is not connected, **ask** once which of the two they want. If the answer leaves it open, take the separate one: they only have to sign in.
 
 Whichever it is, the person types their own passwords and codes. You never do.
 
