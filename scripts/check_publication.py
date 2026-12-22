@@ -16,6 +16,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_TEXT_BYTES = 2_000_000
+MAX_FILM_BYTES = 6_000_000  # films and pictures have no text to look through
 
 SENSITIVE_NAMES = {
     ".ds_store", "id_rsa", "id_ed25519", "pairing.json",
@@ -92,8 +93,12 @@ def audit(root: Path = ROOT, names: list[str] | None = None) -> list[tuple[str, 
         if not path.is_file():
             # A tracked deletion is allowed during a release preparation.
             continue
-        if path.stat().st_size > MAX_TEXT_BYTES:
-            failures.append((name, "file too large for content check"))
+        size = path.stat().st_size
+        if size > MAX_TEXT_BYTES:
+            with path.open("rb") as file:
+                binary = b"\x00" in file.read(8192)
+            if not binary or size > MAX_FILM_BYTES:
+                failures.append((name, "file too large for content check"))
             continue
         failures.extend((name, issue) for issue in content_issues(path.read_bytes()))
     return failures
