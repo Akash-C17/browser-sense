@@ -24,13 +24,14 @@ async function broadcast(context, phase, toolName, ok = true, recorder) {
   if (!kind && (phase === 'begin' || ok)) return;
   await Promise.all(context.pages().map(async page => {
     if (typeof page.evaluate !== 'function') return;
-    try {
-      await page.evaluate(detail => {
-        window.dispatchEvent(new CustomEvent('pw-cursor', {detail}));
-      }, {phase, kind, ok});
-    } catch {
-      recorder?.emit('agent_activity_unavailable');
-    }
+    // While an alert is open, the page answers nobody. The command itself must still go on.
+    let timer;
+    const patience = new Promise(done => { timer = setTimeout(done, 400); });
+    const told = page.evaluate(detail => {
+      window.dispatchEvent(new CustomEvent('pw-cursor', {detail}));
+    }, {phase, kind, ok}).catch(() => recorder?.emit('agent_activity_unavailable'));
+    await Promise.race([told, patience]);
+    clearTimeout(timer);
   }));
 }
 
