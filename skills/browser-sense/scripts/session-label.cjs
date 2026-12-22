@@ -24,6 +24,8 @@ if (process.env.PW_SESSION_LABEL) {
       source = require('./pw-browser-compatibility.cjs').instrument(source, recorder);
     if (process.env.PW_ACTION_VISUALS === '1')
       source = require('./pw-action-visuals.cjs').instrument(source, recorder);
+    if (process.env.PW_GUIDE === '1')
+      source = require('./pw-guide.cjs').instrument(source, recorder);
     return module._compile(source, filename);
   };
 }

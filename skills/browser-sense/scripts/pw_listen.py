@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, ContextManager
 
+from pw_notes import LOOK_SECONDS, Mail
+
 KINDS = ("added", "removed", "text", "attr")
 DEFAULT_ON = "added,text"
 DEFAULT_NAME = "default"
@@ -60,6 +62,7 @@ LOST_HINTS = {
     "target_removed": "The watched element left the page and no unique replacement matched its selector. "
                       "Take a snapshot and run `pw listen start` on the new element.",
     "stopped": "The listener was stopped.",
+    "closed": "The browser was closed.",
 }
 
 
@@ -77,6 +80,7 @@ class Bridge:
     run_code: Callable[[str], object]
     is_open: Callable[[], bool]
     redact: Callable[[str], str]
+    mail: Mail
 
 
 # --------------------------------------------------------------------------
@@ -733,7 +737,8 @@ def poll_code(config: dict[str, object]) -> str:
   const hardDeadline = deadline + cfg.debounceCapMs + 2000;
   let shown = false;
   for (;;) {{
-    if (Date.now() >= hardDeadline) return {{ status: 'idle' }};
+    // The person wrote a note: that comes first, and the adapter delivers it.
+    if (Date.now() >= hardDeadline || page.context().__pwNote) return {{ status: 'idle' }};
     const {{ found, unsure }} = await probe(names, cursors);
     const live = found.filter(expected);
     if (!shown) {{
@@ -1049,10 +1054,45 @@ def _next(options: argparse.Namespace, bridge: Bridge) -> int:
             reason = entry.get("lost_reason", "page_changed")
             raise ListenError(f"Listener {options.name!r} was lost ({reason}). "
                               "Start it again with `pw listen start`.")
+    elif not registry and bridge.mail.on_screen():
+        return _wait_for_note(options, bridge)
     elif not _expectations(registry, None):
         raise ListenError("No active listeners. Start one with `pw listen start [target] --name NAME`.")
     _require_open(bridge)
+    with bridge.mail.doing("listening"):
+        return _wait(options, bridge)
 
+
+def _timed_out(name: str | None, started: float, skipped_self: int = 0) -> int:
+    _emit({
+        "status": "timeout",
+        "listener": name,
+        "waited_s": round(time.monotonic() - started, 1),
+        "skipped_self": skipped_self,
+    })
+    return EXIT_TIMEOUT
+
+
+def _wait_for_note(options: argparse.Namespace, bridge: Bridge) -> int:
+    """Nothing on the page is listened to, but the person can still write."""
+    print("No listener is running, so this waits only for what the person writes in the page.", file=sys.stderr)
+    started = time.monotonic()
+    with bridge.mail.doing("listening"):
+        while True:
+            with bridge.lock():
+                if bridge.mail.deliver():
+                    return EXIT_EVENT
+            if not bridge.mail.on_screen():
+                _emit(lost_event([{"name": None, "reason": "closed"}]))
+                return EXIT_LOST
+            if options.timeout is not None and time.monotonic() - started >= options.timeout:
+                return _timed_out(None, started)
+            while not bridge.mail.unread() and bridge.mail.on_screen() and (
+                    options.timeout is None or time.monotonic() - started < options.timeout):
+                time.sleep(LOOK_SECONDS)
+
+
+def _wait(options: argparse.Namespace, bridge: Bridge) -> int:
     started = time.monotonic()
     deadline = None if options.timeout is None else started + options.timeout
     skipped_self = 0
@@ -1062,19 +1102,15 @@ def _next(options: argparse.Namespace, bridge: Bridge) -> int:
         # Checked first so every path back to the top honours --timeout. "Nothing happened" is
         # only true after a look that worked, so a failed one is repeated first.
         if rounds and not failures and deadline is not None and time.monotonic() >= deadline:
-            _emit({
-                "status": "timeout",
-                "listener": options.name,
-                "waited_s": round(time.monotonic() - started, 1),
-                "skipped_self": skipped_self,
-            })
-            return EXIT_TIMEOUT
+            return _timed_out(options.name, started, skipped_self)
         rounds += 1
         now = time.monotonic()
         round_seconds = ROUND_SECONDS if deadline is None else max(0.2, min(ROUND_SECONDS, deadline - now))
         failure: ListenError | None = None
         reply: dict | None = None
         with bridge.lock():
+            if bridge.mail.deliver():
+                return EXIT_EVENT
             registry = load_registry(bridge.root, bridge.session)
             expect = _expectations(registry, options.name)
             if not expect:

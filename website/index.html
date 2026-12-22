@@ -45,8 +45,10 @@
   .film { border-radius: 18px; border: 1px solid var(--line); width: 100%; background: #fff; }
   figcaption { margin-top: 14px; font-size: 15px; color: var(--soft); }
 
-  .eyes { background: #111214; color: #f5f5f3; }
-  .eyes figcaption { color: #a6a8ae; }
+  .dark { background: #111214; color: #f5f5f3; }
+  .dark figcaption { color: #a6a8ae; }
+  .dark .film { border-color: transparent; }
+  .film.tall { display: none; }
   .sheet { display: block; border-radius: 14px; background: #fff; padding: 14px 10px 0; }
   .sheet img { width: 100%; }
 
@@ -84,6 +86,10 @@
     .perch { width: 132px; margin-top: 26px; }
     .next { gap: 22px; }
     dl { gap: 30px; }
+  }
+  @media (max-width: 560px) {
+    .film.wide { display: none; }
+    .film.tall { display: block; }
   }
 </style>
 </head>
@@ -123,7 +129,7 @@
         <p>Your agent clicks, types, fills in forms and uploads files in a real Chrome. You can follow its cursor: light runs through it on every click, and it wags its tail when something fails.</p>
       </div>
       <figure>
-        <video class="film" id="film" width="1280" height="720" poster="media/seats.jpg" muted loop playsinline controls preload="metadata" aria-label="An agent's cursor picks two seats, types a name and presses Hold seats.">
+        <video class="film" width="1280" height="720" poster="media/seats.jpg" muted loop playsinline controls preload="metadata" aria-label="An agent's cursor picks two seats, types a name and presses Hold seats.">
           <source src="media/seats.mp4" type="video/mp4">
         </video>
         <figcaption>An agent holding two seats. It filmed this itself, and I cut the pauses.</figcaption>
@@ -131,7 +137,7 @@
     </div>
   </section>
 
-  <section class="eyes">
+  <section class="dark">
     <div class="wrap sense">
       <div class="intro">
         <h2>Eyes that notice movement</h2>
@@ -151,7 +157,7 @@
     <div class="wrap sense">
       <div class="intro">
         <h2>Ears that let it sleep</h2>
-        <p>Agents usually wait by looking again and again, and every look costs tokens. browser-sense leaves a small listener in the page instead. Your agent stops working, and the change itself wakes it up.</p>
+        <p>Agents usually wait by looking again and again, and every look costs tokens. browser-sense leaves a small listener in the page instead. Your agent stops working, and the change itself wakes it up. That is Claude Code. In Codex the command waits instead.</p>
       </div>
       <figure class="waits">
         <div class="wait">
@@ -163,6 +169,24 @@
           <div class="track" aria-hidden="true"><i class="woke"></i></div>
         </div>
         <figcaption>Waiting for a reply that takes ten minutes.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="dark">
+    <div class="wrap sense">
+      <div class="intro">
+        <h2>And you can step in</h2>
+        <p>The page your agent works in glows, and has a small bar at the bottom. Press it and write. Your agent reads that before its next click, and it can answer you right there.</p>
+      </div>
+      <figure>
+        <video class="film wide" width="1280" height="720" poster="media/note.jpg" muted loop playsinline controls preload="none" aria-label="The agent has picked two seats in the middle. Somebody writes: Not those. Back row, please. The agent answers in the page, lets go of them and takes two seats in the back row.">
+          <source src="media/note.mp4" type="video/mp4">
+        </video>
+        <video class="film tall" width="624" height="1152" poster="media/note-phone.jpg" muted loop playsinline controls preload="none" aria-label="The agent has picked two seats in the middle. Somebody writes: Not those. Back row, please. The agent answers in the page, lets go of them and takes two seats in the back row.">
+          <source src="media/note-phone.mp4" type="video/mp4">
+        </video>
+        <figcaption>Real commands in a real browser, with the pauses cut.</figcaption>
       </figure>
     </div>
   </section>
@@ -192,7 +216,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
         <div><dt>Does it use my logins?</dt><dd>Yes, once you have connected your Chrome. It works there in tabs of its own. If you would rather not, say “skip” during setup, and it uses a separate browser that knows nothing about you.</dd></div>
         <div><dt>What does it put on my Mac?</dt><dd>About 80 MB in your own folders: Microsoft's Playwright CLI, a video encoder and a picture library. No admin rights, and nothing keeps running in the background. <a href="https://github.com/Veer376/browser-sense/blob/main/skills/browser-sense/references/setup.md#remove-it">How to remove it</a></dd></div>
         <div><dt>What does it send?</dt><dd>Nothing. The skills installer counts installs without knowing who you are, and you can switch that off.</dd></div>
-        <div><dt>Is this not just Playwright?</dt><dd>It is built on Playwright CLI, and every one of its commands still works. browser-sense adds the setup, the listening, the pictures of movement, and a separate session for each conversation.</dd></div>
+        <div><dt>Is this not just Playwright?</dt><dd>It is built on Playwright CLI, and every one of its commands still works. browser-sense adds the setup, the listening, the pictures of movement, the box where you can step in, and a separate session for each conversation.</dd></div>
       </dl>
     </div>
   </section>
@@ -292,9 +316,10 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
 
   el('looks').innerHTML = Array.from({ length: 20 }, (_, n) => `<i style="left:${(n + 0.5) * 5}%"></i>`).join('');
 
-  if (!calm) new IntersectionObserver(([film]) => {
-    film.isIntersecting ? el('film').play().catch(() => {}) : el('film').pause();
-  }, { threshold: 0.4 }).observe(el('film'));
+  const films = new IntersectionObserver(seen => {
+    for (const { target, isIntersecting } of seen) isIntersecting ? target.play().catch(() => {}) : target.pause();
+  }, { threshold: 0.4 });
+  if (!calm) for (const film of document.querySelectorAll('.film')) films.observe(film);
 }
 </script>
 </body>

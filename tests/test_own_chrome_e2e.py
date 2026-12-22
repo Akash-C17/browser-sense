@@ -1,0 +1,175 @@
+"""Opt-in: `pw` in the person's own Chrome, through a stand-in for Microsoft's Playwright Extension.
+
+Run with `python3 scripts/e2e.py own_chrome`. The "own Chrome" is a headless one with a temporary
+profile, and `own_chrome.cjs` lends it to Playwright the way the extension does. The real
+extension, and the click that installs it, are not part of this.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import time
+import unittest
+from pathlib import Path
+
+from test_listen_e2e import E2E, LiveSession, last_json
+
+HERE = Path(__file__).resolve().parent
+CHROME = os.environ.get("PLAYWRIGHT_MCP_EXECUTABLE_PATH") or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+PERSON = (HERE / "person.js").read_text(encoding="utf-8")
+
+
+@unittest.skipUnless(E2E, "Opt-in browser E2E (BROWSER_SENSE_E2E=1)")
+class OwnChromeE2E(unittest.TestCase):
+    def setUp(self):
+        self.live = LiveSession("bs-own-")
+        self.addCleanup(self.live.close)
+        profile = self.live.cwd / "profile"
+        self.chrome = subprocess.Popen(
+            [CHROME, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={profile}",
+             "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--use-mock-keychain", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(self.stop_chrome)
+        port = profile / "DevToolsActivePort"
+        for _ in range(100):
+            if port.is_file() and port.read_text().strip():
+                break
+            time.sleep(0.1)
+        self.port = port.read_text().split()[0]
+        opener = self.live.cwd / "chrome"
+        opener.write_text(f'#!/bin/sh\nexec node "{HERE}/own_chrome.cjs" extension {self.port} "$1"\n', encoding="utf-8")
+        opener.chmod(0o755)
+        self.live.env.update(PW_BROWSER_MODE="existing", PLAYWRIGHT_MCP_EXECUTABLE_PATH=str(opener),
+                             PLAYWRIGHT_MCP_EXTENSION_TOKEN="t" * 43, PW_ACTION_VISUALS="1")
+
+    def stop_chrome(self):
+        self.chrome.send_signal(signal.SIGTERM)
+        self.chrome.wait(timeout=20)
+
+    def ok(self, *args: str) -> str:
+        result = self.live.run(*args)
+        self.assertEqual(result.returncode, 0, f"{args[:2]}: {result.stdout[-300:]} {result.stderr[-800:]}")
+        return result.stdout
+
+    def person(self, steps: str):
+        script = self.live.cwd / f"person-{time.time_ns()}.js"
+        script.write_text(f"async page => {{\n{PERSON}\n{steps}\n}}", encoding="utf-8")
+        result = subprocess.run(["node", str(HERE / "own_chrome.cjs"), "person", self.port, str(script)],
+                                text=True, capture_output=True, timeout=60, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr[-800:])
+        return json.loads(result.stdout) if result.stdout.strip() else None
+
+    def page(self) -> dict:
+        """What the page itself has got: clicks, the name field, and the letters it has seen."""
+        result = self.live.run("--raw", "eval", "() => ({clicks: window.clicks || 0, name: document.getElementById('name')?.value,"
+                               " keys: (window.seen || []).filter(([type, target, key]) => type === 'keydown' && target !== 'X-PW-GUIDE')"
+                               ".map(([, , key]) => key).join('')})")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def while_the_agent(self, steps: str, *command: str) -> subprocess.CompletedProcess[str]:
+        """Run one of the agent's commands, and let the person do something in the middle of it."""
+        running = self.live.spawn(*command)
+        self.person(steps)
+        output, error = running.communicate(timeout=60)
+        return subprocess.CompletedProcess(command, running.returncode, output, error)
+
+    def test_the_person_and_the_agent_share_a_tab(self):
+        self.ok("open", self.live.base + "/guide.html")
+        self.live.opened = True
+        self.assertIn("Pay now", self.ok("snapshot"))
+        time.sleep(0.6)
+        self.assertIn("intro", self.person("return look()")["is"], "the box did not introduce itself")
+
+        self.person("await openBox(); await write('Do not pay yet'); await press('Enter')")
+        refused = self.live.run("click", "#pay")
+        self.assertEqual(refused.returncode, 4, refused.stderr)
+        self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], "Do not pay yet")
+        self.ok("say", "All right, I wait.")
+
+        waiting = self.live.spawn("listen", "next", "--timeout", "40s")
+        time.sleep(1.5)
+        now = self.person("return look()")
+        self.assertEqual((now["says"], now["talk"][-1]), ("Your agent is listening", ["agent", "All right, I wait."]))
+        self.person("await openBox(); await write('Now'); await press('Enter')")
+        output, error = waiting.communicate(timeout=20)
+        self.assertEqual((waiting.returncode, last_json(output)["notes"][0]["text"]), (0, "Now"), error)
+        self.ok("click", "#pay")
+        self.assertIn('"paid"', self.ok("eval", "() => document.getElementById('paid').textContent"))
+
+        # Their tab stays when the agent is done. The light does not.
+        self.ok("close")
+        self.live.opened = False
+        after = self.person("return {box: await look(), title: await page.evaluate(() => document.title)}")
+        self.assertEqual(after, {"box": None, "title": "Guide fixture"})
+
+    def test_nothing_keeps_running_when_the_person_quits_chrome(self):
+        self.ok("open", self.live.base + "/guide.html")
+        self.assertIsNotNone(self.person("await wait(300); return look()"))
+        mail = self.live.home / ".local/state/pw-adapter/notes" / self.live.session
+        background = json.loads((mail / "browser.json").read_text())["pid"]
+        waiting = self.live.spawn("listen", "next", "--timeout", "40s")
+        time.sleep(1)
+        os.kill(background, 0)
+        self.stop_chrome()
+        output, error = waiting.communicate(timeout=20)
+        self.assertEqual((waiting.returncode, last_json(output)["reason"]), (3, "closed"), error)
+        with self.assertRaises(ProcessLookupError):
+            for _ in range(50):
+                os.kill(background, 0)
+                time.sleep(0.2)
+
+    def test_writing_stops_a_script_that_is_already_running(self):
+        self.ok("open", self.live.base + "/guide.html")
+        self.live.opened = True
+        self.ok("eval", "() => { document.getElementById('name').addEventListener('click', () => { window.clicks = (window.clicks || 0) + 1; }); return 1; }")
+        script = self.live.cwd / "script.js"
+        script.write_text("async page => { for (let i = 0; i < 60; i++) { await page.click('#name');"
+                          " await page.keyboard.press('x'); await page.waitForTimeout(50); } }", encoding="utf-8")
+        done = self.while_the_agent(
+            "for (let i = 0; i < 80 && !await page.evaluate(() => window.clicks > 2); i++) await wait(50);"
+            "await openBox(); await write('Stop, take the back row', 40); await press('Enter')",
+            "run-code", f"--filename={script}")
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn("Stopped halfway: `run-code`. The person wrote to you in the page. Read it: `pw notes`.", done.stderr)
+        self.assertNotIn("Diagnostic", done.stderr)
+        self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], "Stop, take the back row")
+        page = self.page()
+        self.assertTrue(2 < page["clicks"] < 60, page)
+        self.assertEqual(set(page["name"] + page["keys"]), {"x"}, "a letter of the person went into the page")
+        self.ok("click", "#pay")
+
+    def test_the_agents_text_and_the_persons_text_do_not_mix(self):
+        self.ok("open", self.live.base + "/guide.html")
+        self.live.opened = True
+        self.person("await openBox(); await press('Escape')")
+        told = "Not those. The back row please"
+        for delay in (0, 250, 450, 650, 850):
+            with self.subTest(delay=delay):
+                done = self.while_the_agent(f"await wait({delay}); await openBox(); await write('{told}', 30); await press('Enter')",
+                                            "replace", "#name", "Maya")
+                self.assertIn(done.returncode, (0, 4), done.stdout + done.stderr)
+                self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], told)
+                self.assertIn(self.page()["name"], ("", "Maya"))
+
+    def test_the_person_writes_on_while_a_new_page_comes(self):
+        self.ok("open", self.live.base + "/guide.html")
+        self.live.opened = True
+        self.person("await openBox(); await press('Escape')")
+        self.ok("eval", "() => { setTimeout(() => { location.href = '/guide.html?next'; }, 1200); return 1; }")
+        told = "One more thing, please take the window seat and not the aisle"
+        self.person(f"await openBox(); await write('{told}', 40); await press('Enter')")
+        self.assertIn("?next", self.ok("eval", "() => location.href"))
+        self.assertEqual(self.page()["keys"], "", "a letter of the person went into the new page")
+        # The letter that is under way when the old page dies can be lost. The others cannot.
+        written = json.loads(self.ok("notes"))["notes"][0]["text"]
+        self.assertGreaterEqual(len(written), len(told) - 2)
+        letters = iter(told)
+        self.assertTrue(all(letter in letters for letter in written), written)
+
+
+if __name__ == "__main__":
+    unittest.main()

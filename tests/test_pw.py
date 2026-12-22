@@ -278,6 +278,35 @@ class ArgumentTests(PrivateState):
             self.assertEqual(parsed["extensionToken"], "not-required")
             self.assertFalse(any("extension token" in item.lower() for item in parsed["warnings"]))
 
+    def test_doctor_says_first_whether_setup_is_done(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / ".local/bin"
+            folder.mkdir(parents=True)
+            source = {"PW_BROWSER_MODE": "standalone", "PWTEST_SOCKETS_DIR": directory, "PLAYWRIGHT_MCP_EXECUTABLE_PATH": sys.executable}
+
+            def said() -> tuple[int, list[str], str]:
+                with (
+                    mock.patch.object(pw, "_cli_base", return_value=["playwright-cli"]),
+                    mock.patch.object(pw.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "0.1.19", "")),
+                    mock.patch.object(pw, "_load_pillow", return_value=(mock.Mock(__version__="11"), None, None, None)),
+                    mock.patch.object(pw.setup.Path, "home", return_value=Path(directory)),
+                    mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}),
+                    contextlib.redirect_stdout(io.StringIO()) as out,
+                    contextlib.redirect_stderr(io.StringIO()) as err,
+                ):
+                    code = pw.doctor([], "ready", source)
+                return code, out.getvalue().splitlines(), err.getvalue()
+
+            code, lines, problems = said()
+            self.assertEqual((code, lines[0]), (0, "It works, but setup is not finished. Run `pw setup`."))
+            self.assertIn("not linked", problems)
+            (folder / "pw").symlink_to(Path(pw.__file__).resolve())
+            code, lines, problems = said()
+            self.assertEqual((code, lines[:2], problems), (0, ["Ready. Setup is done.", f"Command: {folder / 'pw'}"], ""))
+            source["PLAYWRIGHT_MCP_EXECUTABLE_PATH"] = "/absent/test-browser"
+            code, lines, problems = said()
+            self.assertEqual((code, lines[0], "browser executable" in problems), (1, "Not ready. Run `pw setup`.", True))
+
     def test_doctor_missing_cli_and_browser_report_recoverable_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             source = {"PW_BROWSER_MODE": "standalone", "PWTEST_SOCKETS_DIR": directory}

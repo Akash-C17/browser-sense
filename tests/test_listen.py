@@ -44,6 +44,7 @@ class FakeBridge:
             run_code=self._run,
             is_open=self._is_open,
             redact=lambda text: text,
+            mail=listen.Mail(root, "test-session"),
         )
 
     def _is_open(self) -> bool:

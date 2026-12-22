@@ -1,6 +1,8 @@
-# The cursor
+# What the person sees
 
-What the person sees when an agent works: one black arrow with a white rim. It has no face and nothing attached to it. It is alive because it moves.
+## The cursor
+
+One black arrow with a white rim. It has no face and nothing attached to it. It is alive because it moves.
 
 | It | when |
 |---|---|
@@ -21,3 +23,22 @@ What the person sees when an agent works: one black arrow with a white rim. It h
 It never shows what is typed, and screenshots are taken without it. `PW_ACTION_VISUALS=0` turns it off.
 
 The cursor is also the project's mark. After changing it, run `node scripts/brand.cjs` in the repository: it redraws the website's cursor and all icons.
+
+## The light and the box
+
+A gold light around the page says that an agent works in it. The bar at the bottom opens a box where the person writes to the agent.
+
+| The light | when |
+|---|---|
+| brightens for a second | the agent clicks or types |
+| is steady | the agent works, or listens |
+| dims | there was no command for three minutes |
+| goes out | the agent closed its session, or its process is gone |
+
+| File | What it holds |
+|---|---|
+| `guide.cjs` | The light and the box. This part runs inside web pages, in a JavaScript world of its own. |
+| `../pw-guide.cjs` | Puts them into Playwright CLI, and keeps the mailbox. If that fails, the browser works without them. |
+| `../pw_notes.py` | The agent's side of the mailbox: `pw notes`, `pw say`, and the rule that the person goes first. |
+
+It is only there when someone can see the window, and never in screenshots or videos. The person and the agent share one keyboard and one mouse, and the person goes first: right before each click and key, the agent's command asks whether they are writing, and stops if they are. The box steps aside when the agent has to click something under it. `PW_GUIDE=0` turns it off.

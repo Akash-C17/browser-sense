@@ -31,6 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pw_diagnostics as diagnostics
 import pw_listen as listen
+import pw_notes as notes
 import pw_setup as setup
 
 UPSTREAM_REPOSITORY = "https://github.com/microsoft/playwright-cli"
@@ -340,6 +341,7 @@ def run_upstream(
         env["PW_SESSION_LABEL"] = session
         env["PW_BROWSER_COMPATIBILITY"] = "1"
         env.setdefault("PW_ACTION_VISUALS", "1")
+        env["PW_NOTES_DIR"] = str(_mail(session).folder)
         if not env.get("PLAYWRIGHT_MCP_OUTPUT_DIR"):
             # Upstream otherwise writes snapshots and console logs, page text included,
             # to .playwright-cli/ in whatever folder the agent runs from.
@@ -491,9 +493,9 @@ def _emit_result(
 
 
 def _run_generated_code(
-    code: str, session: str, env: dict[str, str], *, timeout: float | None = None
+    code: str, session: str, env: dict[str, str], *, name: str = "interaction", timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:
-    path = _unique_path(_output_root(session, env), "interaction", ".js")
+    path = _unique_path(_output_root(session, env), name, ".js")
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as script:
@@ -804,8 +806,13 @@ def _forget_session(session: str) -> None:
     """After `pw close` nothing is left to protect, so the name is free and its listeners are gone."""
     root = _lock_root()
     listen.forget(root, session)
+    _mail(session).forget()
     for path in (_browser_file(session), root / f"{session}.owner.json"):
         path.unlink(missing_ok=True)
+
+
+def _mail(session: str) -> notes.Mail:
+    return notes.Mail(_lock_root(), session)
 
 
 def _refuse_busy_profile(folder: Path) -> None:
@@ -848,6 +855,8 @@ def managed_open(args: list[str], session: str, env: dict[str, str]) -> int | No
     else:
         wanted = dict(asked)
     own_chrome = env.get("PW_BROWSER_MODE") != "standalone" and not set(wanted) - {"--headed"}
+    if own_chrome or "--headed" in wanted:
+        env = {"PW_GUIDE": "1", **env}  # someone can see this window: show the light and the box in it
     if own_chrome:
         wanted = {}  # their window is always visible
     as_wanted = (known["options"] == wanted and known["own_chrome"] == own_chrome) if known else not wanted
@@ -1441,30 +1450,27 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
     launcher = shutil.which("pw")
     checks["launcher"] = launcher
     checks["launcherMatchesSkill"] = launcher_matches_adapter(launcher)
-    if not launcher:
-        warnings.append(
-            "`pw` is not on PATH. `pw setup` links it at ~/.local/bin/pw; "
-            "that full path works even when the folder is not on PATH."
-        )
-    elif not checks["launcherMatchesSkill"]:
-        warnings.append(
-            "The `pw` command on PATH belongs to another program, not this skill. "
-            "Leave it alone: `pw setup` links this skill as ~/.local/bin/browser-sense instead."
-        )
+    checks["callItAs"] = "pw" if checks["launcherMatchesSkill"] else setup.linked_command()
+    if not checks["callItAs"]:
+        warnings.append("The command `pw` is not linked to this skill yet.")
     checks["status"] = "error" if errors else "ready"
+    checks["setupDone"] = not errors and bool(checks["callItAs"] and checks["pillowVersion"])
     checks["errors"] = errors
     checks["warnings"] = warnings
     if options.json:
         print(json.dumps(checks, indent=2))
     else:
+        print("Ready. Setup is done." if checks["setupDone"] else "Not ready. Run `pw setup`." if errors
+              else "It works, but setup is not finished. Run `pw setup`.")
+        print(f"Command: {checks['callItAs'] or 'not linked yet'}")
         print(f"Playwright CLI: {checks.get('playwrightCliVersion', 'unavailable')}")
         print(f"Session: {session}")
         own = checks["browserMode"] != "standalone"
         print(f"Browser: {'your own Chrome (paired)' if own else 'a separate browser'}")
         print(f"Executable: {checks.get('browserExecutable') or 'unconfigured'}")
         print(f"Extension token: {checks.get('extensionToken')}")
-        print(f"Pillow: {checks.get('pillowVersion', 'unavailable')}")
-        print(f"Launcher: {launcher or 'not on PATH'}")
+        pillow = checks.get("pillowVersion") or "missing"
+        print(f"Pillow: {'installed for this skill only' if pillow == 'private' else pillow}")
         for warning in warnings:
             _eprint(f"Warning: {warning}")
         for error in errors:
@@ -1496,6 +1502,10 @@ Ears:
   pw listen next [name] [--timeout 10m]      wait for the next batch of changes (JSON)
   pw listen list | stop <name|--all>
 
+The person, in the page (when the window is visible):
+  pw notes               read what they wrote to you there
+  pw say "text"          answer them there
+
 Your own Chrome:
   pw pair --install      add the Playwright Extension; notices the token once you copy it
   pw pair                save a token that is already on the clipboard
@@ -1513,7 +1523,7 @@ def _listen_bridge(session: str, env: dict[str, str]) -> listen.Bridge:
     # Every upstream call is bounded so a hung CLI cannot stall `listen next` forever.
     def run_code(code: str) -> subprocess.CompletedProcess[str]:
         try:
-            return _run_generated_code(code, session, env, timeout=listen.CALL_TIMEOUT_SECONDS)
+            return _run_generated_code(code, session, env, name="listen", timeout=listen.CALL_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
             return subprocess.CompletedProcess([], 124, "", "Playwright run-code timed out.")
 
@@ -1530,6 +1540,7 @@ def _listen_bridge(session: str, env: dict[str, str]) -> listen.Bridge:
         run_code=run_code,
         is_open=is_open,
         redact=lambda text: _redact(text, env),
+        mail=_mail(session),
     )
 
 
@@ -1542,6 +1553,30 @@ def _keep_listening(session: str, env: dict[str, str], *, any_tab: bool = False)
             "Use a second browser for it: `pw --session=<another-name> open <url>`. "
             "If you are done listening, run `pw listen stop --all` first."
         )
+
+
+class NoteFirst(Exception):
+    """The person has something to say, so the agent's next step has to wait."""
+
+
+@contextlib.contextmanager
+def _turn(session: str | None, command: str, env: dict[str, str], effect: str | None = None):
+    """The session is ours, the person has nothing to say first, and `pw listen` knows it was us."""
+    effect = effect or command
+    with command_lock(session, command, env):
+        mail = _mail(session) if session is not None and notes.acts(effect, listen.INTERACTION_COMMANDS) else None
+        if mail:
+            reason = mail.person_first()
+            if reason:
+                raise NoteFirst(f"Not done: `{command}`. {reason} Then decide again what to do.")
+            mail.stopped()
+        with _action_window(session, effect):
+            yield
+        steps = mail.stopped() if mail else None
+        if steps is not None:  # they started to write while it ran
+            reason = mail.person_first() or "The person started to write to you, and then sent nothing."
+            state = "Stopped halfway" if steps else "Not done"
+            raise NoteFirst(f"{state}: `{command}`. {reason} Then look at the page and decide again what to do.")
 
 
 @contextlib.contextmanager
@@ -1647,20 +1682,25 @@ def _main(argv: list[str] | None = None) -> int:
             custom_index = command_index(args)
             assert custom_index is not None
             return listen.main(_custom_args(args, custom_index), _listen_bridge(session, env))
-        if help_only:
+        if help_only and command not in {"notes", "say"}:
             return run_visible(args, session, env).returncode
+        if command in {"notes", "say"} and not bypass:
+            custom_index = command_index(args)
+            assert custom_index is not None
+            with command_lock(session, command, env):
+                return getattr(notes, command)(_custom_args(args, custom_index), _mail(session))
         if command == "observe" and not bypass:
             custom_index = command_index(args)
             assert custom_index is not None
             clicks = any(_option_name(arg) == "--click" for arg in args)
-            with command_lock(session, command, env), _action_window(session, "click" if clicks else command):
+            with _turn(session, command, env, "click" if clicks else None):
                 return observe(_custom_args(args, custom_index), session, env)
         if command == "replace" and not bypass:
             custom_index = command_index(args)
             assert custom_index is not None
-            with command_lock(session, command, env), _action_window(session, command):
+            with _turn(session, command, env):
                 return replace(_custom_args(args, custom_index), session, env)
-        with command_lock(session, command, env), _action_window(session, command):
+        with _turn(session, command, env):
             if not bypass:
                 if command == "goto":
                     _keep_listening(session, env)
@@ -1684,6 +1724,9 @@ def _main(argv: list[str] | None = None) -> int:
             if command == "close" and result.returncode == 0:
                 _forget_session(session)
             return result.returncode
+    except NoteFirst as reason:
+        _eprint(str(reason))
+        return notes.EXIT_NOTE_FIRST
     except PwError as exc:
         diagnostics.note_error(str(exc))
         _eprint(f"Error: {exc}")
@@ -1718,12 +1761,15 @@ def main(argv: list[str] | None = None) -> int:
             code = 130
         raise
     finally:
-        # A wait that runs out, or a listener that is lost, is an answer and not a browser failure.
+        # A wait that runs out, a listener that is lost, a person who goes first: answers, not browser failures.
         expected = (_command(cleaned) == "listen" and code in {listen.EXIT_LOST, listen.EXIT_TIMEOUT}
-                    or _command(cleaned) == "pair" and code == listen.EXIT_TIMEOUT)
+                    or _command(cleaned) == "pair" and code == listen.EXIT_TIMEOUT
+                    or _command(cleaned) in {"notes", "say"} or code == notes.EXIT_NOTE_FIRST)
         call.finish(0 if expected else code)
         diagnostics.ACTIVE.reset(token)
-        if (code and not expected) or call.record['state'] == 'reported_error':
+        if session and code != notes.EXIT_NOTE_FIRST and _command(cleaned) != "notes" and _mail(session).unread():
+            _eprint("The person wrote to you in the page. Read it now: `pw notes`.")
+        if code != notes.EXIT_NOTE_FIRST and ((code and not expected) or call.record['state'] == 'reported_error'):
             # `doctor` and `setup` already report the precise prerequisite failures,
             # also as structured JSON. A generic browser-operation failure is wrong
             # when no browser operation was attempted.

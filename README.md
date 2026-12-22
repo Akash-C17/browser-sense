@@ -10,11 +10,12 @@
   </a>
 </p>
 
-A skill for Claude Code and Codex. You paste one prompt, and your agent gets a real Chrome it can use.
+A skill for Claude Code and Codex, on a Mac for now. You paste one prompt, and your agent gets a real Chrome it can use.
 
 - **Hands.** It clicks, types, fills in forms and uploads files.
 - **Eyes.** It takes screenshots, records video, and turns a few seconds of motion into one picture it can read.
 - **Ears.** It sleeps until something on the page changes, then wakes up and acts. It does not keep checking.
+- **You can step in.** Write into a small box in the page, and it reads that before its next click.
 
 ## Set it up
 
@@ -51,7 +52,15 @@ pw listen start '#messages' --name inbox --on added
 pw listen next inbox --timeout 30m
 ```
 
-`listen next` stays quiet until something changes. Then it prints what changed and exits, which is what wakes Claude Code up. Changes that happen while your agent is busy wait in line, and your agent's own clicks do not count. [How listening works](skills/browser-sense/references/listening.md)
+`listen next` stays quiet until something changes. Then it prints what changed and exits. That wakes Claude Code up, so it can sleep in the meantime. In Codex the command waits until there is news. Changes that happen while your agent is busy wait in line, and your agent's own clicks do not count. [How listening works](skills/browser-sense/references/listening.md)
+
+## Step in while it works
+
+![Your agent has picked two seats in the middle. You write "Not those. Back row, please" into a small box at the bottom of the page. The agent answers there, lets go of the two seats and takes two in the back row.](website/media/note.gif)
+
+The page your agent works in has a gold light around it and a small bar at the bottom. Press the bar and write. Your note comes first: the click your agent was about to make does not happen, and it decides again.
+
+It can answer you there, too. When it needs you to choose something, your note wakes it up. When it needs you to sign in, just sign in: the page changes, and it notices. [How notes work](skills/browser-sense/references/cli.md#notes-from-the-person)
 
 ## How the eyes work
 
@@ -88,6 +97,7 @@ It is built on [Playwright CLI](https://github.com/microsoft/playwright-cli) fro
 - one prompt instead of a setup guide, with a test that proves it works
 - listening for changes
 - contact sheets
+- a box in the page where you can step in
 - a separate session for each conversation, so two agents do not fight over one browser
 - a cursor you can follow: light runs through it on every click, and it wags its tail when something fails
 

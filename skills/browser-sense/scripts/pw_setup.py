@@ -174,6 +174,12 @@ def ensure_command() -> tuple[str, str]:
     return f"python3 {ADAPTER}", "not installed: `pw` already belongs to another program"
 
 
+def linked_command() -> str | None:
+    """What to type for this skill. ~/.local/bin is often not on PATH, and the full path works all the same."""
+    folder = Path.home() / ".local/bin"
+    return next((_typed(name, folder / name) for name in ("pw", "browser-sense") if _is_ours(folder / name)), None)
+
+
 def _typed(name: str, target: Path) -> str:
     found = shutil.which(name)
     return name if found and _is_ours(Path(found)) else str(target)

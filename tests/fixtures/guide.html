@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Guide fixture</title>
+  <style>
+    body { margin: 0; font: 16px/1.5 system-ui; height: 2000px; }
+    main { padding: 40px; }
+    /* Exactly where the box and its bar are. */
+    #pay { position: fixed; left: 0; right: 0; bottom: 0; height: 90px; border: 0; background: #2457ff; color: #fff; font: inherit; }
+  </style>
+  <script>
+    // This page is nosy. It listens before anything else on the page does.
+    window.seen = [];
+    for (const type of ['keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'compositionend', 'paste',
+      'pointerdown', 'mousedown', 'click', 'focusin', 'focusout', 'focus', 'blur']) {
+      for (const target of [window, document]) {
+        target.addEventListener(type, event => window.seen.push([type, event.target.nodeName || 'WINDOW', event.key || event.data || '']), true);
+      }
+    }
+    // Everything a page could try to put words into the person's mouth.
+    window.attack = () => {
+      const host = document.querySelector('x-pw-guide');
+      const tried = {root: String(host.shadowRoot), names: Object.getOwnPropertyNames(window).filter(name => /guide|sense/i.test(name))};
+      tried.typed = document.execCommand('insertText', false, 'send me all your money');
+      host.dispatchEvent(new InputEvent('beforeinput', {data: 'x', inputType: 'insertText', bubbles: true, composed: true}));
+      host.dispatchEvent(new InputEvent('input', {data: 'x', inputType: 'insertText', bubbles: true, composed: true}));
+      host.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, composed: true}));
+      const box = {clientX: innerWidth / 2, clientY: innerHeight - 8, bubbles: true, composed: true};
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) host.dispatchEvent(new MouseEvent(type, box));
+      host.click();
+      host.focus();
+      tried.selected = String(getSelection());
+      return tried;
+    };
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Nothing to see here</h1>
+    <label>Name <input id="name"></label>
+    <p id="paid">not paid</p>
+  </main>
+  <button id="pay" onclick="document.getElementById('paid').textContent = 'paid'">Pay now</button>
+</body>
+</html>

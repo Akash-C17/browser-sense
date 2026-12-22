@@ -8,7 +8,7 @@ There are two browsers that know a login:
 | Preparation | Microsoft's Playwright Extension, once: two clicks and a copy | none |
 | Good for | nearly everything, also Google accounts, which often refuse a sign-in in automated browsers | keeping your work apart from their own tabs and accounts |
 
-If setup connected their Chrome, `pw open` already uses it and there is nothing to do. `pw doctor` says which browser is in use. If theirs is not connected, **ask** which of the two they want.
+If setup connected their Chrome, `pw open` already uses it and there is nothing to do. `pw doctor` says which browser is in use. If theirs is not connected, **ask** once which of the two they want. If the answer leaves it open, take the separate one: they only have to sign in.
 
 Whichever it is, the person types their own passwords and codes. You never do.
 
@@ -54,12 +54,26 @@ From then on `pw open` uses their Chrome, in every conversation. To use a separa
 
 ## A separate browser that remembers
 
-The separate browser forgets everything when it closes, unless you give it a folder:
+The separate browser forgets everything when it closes, unless you give it a folder.
 
-```bash
-pw open --headed --profile ~/.local/share/browser-sense/profile https://web.whatsapp.com
-```
+1. Open the page in a window they can see. Do this before they sign in, because a sign-in does not move from one window to another:
 
-Ask the person to sign in in that window, and wait until they say it is done. Every later `pw open` with the same `--profile` is still signed in, in any conversation, with or without `--headed`.
+   ```bash
+   pw open --headed --profile ~/.local/share/browser-sense/profile https://example.com/login
+   ```
+
+   Is the page already open in a window in front of them, and you need it only this once? Then they can sign in right there.
+2. Ask them in the chat to sign in in that window. They do not have to tell you when they are done.
+3. Leave the window open and listen to the page. Run the second command in the background if that wakes you:
+
+   ```bash
+   pw listen start --name signin --on added,text
+   pw listen next signin --timeout 15m
+   ```
+
+   It ends when the page changes or when they write to you. Exit code 3 is good news here: the sign-in took them to another page.
+4. Look with `pw snapshot`. If they are in, go on with the task. If the page asks for something else, such as a code, repeat step 3. An "ok" in the chat can also mean "I will", so believe the page.
+
+Every later `pw open` with the same `--profile` is still signed in, in any conversation, with or without `--headed`.
 
 Only one conversation can have that folder open at a time. Run `pw close` when you are finished. To make the browser forget, close it and delete the folder.

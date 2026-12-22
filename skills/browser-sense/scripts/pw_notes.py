@@ -1,0 +1,181 @@
+"""`pw notes` and `pw say`: the person writes to the agent in the page, and the agent answers there.
+
+The mail is a folder with one file per message. `pw-guide.cjs`, in the browser's background
+process, is its other side and describes the files. A note counts as read only after it was printed,
+so a command that is stopped halfway repeats it and never loses it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime as dt
+import json
+import os
+import shutil
+import sys
+import time
+import uuid
+from pathlib import Path
+
+EXIT_NOTE_FIRST = 4
+SAY_LIMIT = 400
+EARLIER = 5  # notes that `pw notes` can repeat
+LOOK_SECONDS = 0.3
+# The agent waits while the person writes: until they stop for this long, and not forever.
+PAUSE_SECONDS = 8.0
+PATIENCE_SECONDS = 60.0
+# Besides everything that clicks or types: these change something the person may be writing about.
+ALSO_ACTS = frozenset(("run-code", "close", "tab-new", "tab-close", "dialog-accept", "dialog-dismiss"))
+
+
+class Mail:
+    """One session's mail, seen from the agent's side."""
+
+    def __init__(self, root: Path, session: str):
+        self.folder = root / "notes" / session
+
+    def _read(self, path: Path) -> dict:
+        try:
+            content = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return content if isinstance(content, dict) else {}
+
+    def _write(self, name: str, content: dict) -> None:
+        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temporary = self.folder / f".{uuid.uuid4().hex}.tmp"
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            json.dump(content, file, ensure_ascii=False)
+        temporary.replace(self.folder / name)
+
+    def on_screen(self) -> bool:
+        """Whether a browser shows the box right now."""
+        process = self._read(self.folder / "browser.json").get("pid")
+        if not isinstance(process, int) or process <= 0:
+            return False
+        try:
+            os.kill(process, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            pass
+        return True
+
+    def _notes(self, kind: str) -> list[tuple[Path, dict]]:
+        try:
+            files = sorted(self.folder.glob(f"{kind}-*.json"))
+        except OSError:
+            return []
+        notes = [(path, self._read(path)) for path in files]
+        return [(path, note) for path, note in notes if isinstance(note.get("text"), str)]
+
+    def unread(self) -> list[tuple[Path, dict]]:
+        return self._notes("in")
+
+    def earlier(self) -> list[dict]:
+        """The last notes that were printed before, perhaps by a wait whose output nobody looked at."""
+        return [_for_the_agent(note) for _path, note in self._notes("read")]
+
+    def deliver(self) -> bool:
+        """Print what the person wrote, then mark it as read. False if there is nothing."""
+        unread = self.unread()
+        if not unread:
+            return False
+        notes = [_for_the_agent(note) for _path, note in unread]
+        print(json.dumps({"status": "note", "notes": notes}, ensure_ascii=False), flush=True)
+        for path, _note in unread:
+            with contextlib.suppress(OSError):
+                path.replace(self.folder / f"read{path.name[2:]}")
+        for path, _note in self._notes("read")[:-EARLIER]:
+            path.unlink(missing_ok=True)
+        return True
+
+    @contextlib.contextmanager
+    def doing(self, what: str):
+        """Let the box say what the agent does: "listening" or "waiting"."""
+        if not self.on_screen():
+            yield
+            return
+        name = f"agent-{os.getpid()}.json"
+        with contextlib.suppress(OSError):
+            self._write(name, {"doing": what})
+        try:
+            yield
+        finally:
+            with contextlib.suppress(OSError):
+                (self.folder / name).unlink()
+
+    def _writing(self) -> bool:
+        try:
+            return time.time() - (self.folder / "typing").stat().st_mtime < PAUSE_SECONDS
+        except OSError:
+            return False
+
+    def person_first(self) -> str:
+        """Before the agent acts, let the person finish. Returns what has to come first, or nothing."""
+        if self._writing() and self.on_screen():
+            deadline = time.monotonic() + PATIENCE_SECONDS
+            with self.doing("waiting"):
+                while self._writing() and not self.unread():
+                    if time.monotonic() >= deadline:
+                        return "The person is still writing to you in the page. Wait for it: `pw listen next --timeout 5m`."
+                    time.sleep(LOOK_SECONDS)
+        return "The person wrote to you in the page. Read it: `pw notes`." if self.unread() else ""
+
+    def stopped(self) -> int | None:
+        """Whether the browser stopped the last command to let the person go first, and after how many steps."""
+        path = self.folder / "stopped.json"
+        if not path.exists():
+            return None
+        acted = self._read(path).get("acted")
+        path.unlink(missing_ok=True)
+        return acted if isinstance(acted, int) else 0
+
+    def say(self, text: str) -> None:
+        self._write(f"out-{int(time.time() * 1000)}-{uuid.uuid4().hex[:8]}.json", {"text": text})
+
+    def forget(self) -> None:
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def _for_the_agent(note: dict) -> dict:
+    written = {"text": note["text"]}
+    with contextlib.suppress(KeyError, TypeError, ValueError, OverflowError):
+        moment = dt.datetime.fromtimestamp(note["at"] / 1000, tz=dt.timezone.utc)
+        written["at"] = moment.isoformat(timespec="seconds").replace("+00:00", "Z")
+    if isinstance(note.get("tab"), int):
+        written["tab"] = note["tab"]
+    return written
+
+
+def acts(command: str, interactions: frozenset[str]) -> bool:
+    return command in interactions or command in ALSO_ACTS
+
+
+def notes(args: list[str], mail: Mail) -> int:
+    argparse.ArgumentParser(
+        prog="pw notes", description="Read what the person wrote to you in the page. Reading marks it as read."
+    ).parse_args([arg for arg in args if arg != "--json"])
+    if not mail.deliver():
+        earlier = mail.earlier()
+        print(json.dumps({"status": "none", "notes": [], **({"earlier": earlier} if earlier else {})}, ensure_ascii=False))
+    return 0
+
+
+def say(args: list[str], mail: Mail) -> int:
+    parser = argparse.ArgumentParser(prog="pw say", description="Answer the person in the page, in a sentence or two.")
+    parser.add_argument("text", nargs="+")
+    options = parser.parse_args([arg for arg in args if arg != "--json"])
+    text = " ".join(options.text).strip()
+    if not text or len(text) > SAY_LIMIT:
+        print(f"Error: say something short, at most {SAY_LIMIT} characters. Longer answers belong in the chat.",
+              file=sys.stderr)
+        return 2
+    if not mail.on_screen():
+        print("Error: this browser has no window where the person could see it. Answer in the chat.", file=sys.stderr)
+        return 1
+    mail.say(text)
+    print("Shown in the page.")
+    return 0

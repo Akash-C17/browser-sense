@@ -1,0 +1,318 @@
+// Connects the light and the box in the page (visual-system/guide.cjs) with the agent.
+// It runs in Playwright CLI's background process, which lives as long as the browser.
+//
+// The mail between the two is a folder with one file per message, so a command that is
+// stopped halfway loses nothing. `pw_notes.py` is its other side.
+//   in-<time>-<id>.json   the person wrote this, and the agent has not read it yet
+//   read-<time>-<id>.json the last few that it has read
+//   out-<time>-<id>.json  the agent answered, and it is not on the screen yet
+//   typing                the person is writing right now
+//   agent-<pid>.json      a command is "listening", or "waiting" while the person writes
+//   stopped.json          this command was stopped, because the person goes first
+//   browser.json          the box is on the screen: the id of this process
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const {guideSource} = require('./visual-system/guide.cjs');
+
+const WORLD = 'browser-sense';
+const BINDING = '__browserSenseGuide';
+const LIMIT = 2000;
+const PAUSE_MS = 8000;  // whoever has not typed for this long is not writing any more, as in pw_notes.py
+const AWAY_MS = 180000;
+const HEARTBEAT_MS = 60000;
+const LOOK_MS = 1000;    // macOS does not report every change in a new folder
+const TALK_MS = 1800000;  // an open box shows the last lines of this long
+// The box introduces itself on the first page, until this person has used it once.
+const KNOWN = folder => path.join(path.dirname(folder), '.known');
+
+// How long a line stays on the screen while the box is closed.
+const readingTime = text => Math.min(45000, 9000 + text.length * 70);
+const alive = pid => {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+};
+// A page that is blocked, by an alert for example, must not hold up the agent.
+const soon = promise => Promise.race([promise, new Promise(done => setTimeout(done, 600).unref())]);
+
+function createGuide(folder, recorder) {
+  const views = new Map();      // Playwright's page: its box, and how to reach it
+  let talk = [];                // what both sides said: {id, from, text, at, read, readAt}
+  let context;                  // the browser context that `pw listen` sees
+  let commands = [];            // the agent-<pid>.json files: {name, pid, doing}
+  let running = 0;
+  let lastCommand = Date.now();
+  let introduced = fs.existsSync(KNOWN(folder));
+  let filming = false;          // a video is being recorded
+  let typingSince = 0;
+  let unread = 0;               // notes that the agent has not read yet
+  const acts = new Set();       // the calls of this command that have clicked or typed
+  let Stop = Error;             // an error that Playwright passes on at once, and does not try again
+  let watcher, timer, heartbeat, round;
+
+  const file = name => path.join(folder, name);
+  const write = (name, content) => {
+    const temporary = file(`.${crypto.randomUUID()}.tmp`);
+    fs.writeFileSync(temporary, JSON.stringify(content), {mode: 0o600});
+    fs.renameSync(temporary, file(name));
+  };
+  const remove = name => fs.rmSync(file(name), {force: true});
+  const read = name => {
+    try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch { return null; }
+  };
+  const quietly = action => {
+    try { return action(); } catch { recorder?.emit('guide_failed'); }
+  };
+
+  const send = (view, message) => view.contextId
+    ? view.client.send('Runtime.evaluate', {expression: `pwGuide(${JSON.stringify(message)})`, contextId: view.contextId})
+      .then(answer => answer?.result?.value, () => {})
+    : Promise.resolve();
+
+  const mode = () => {
+    const doing = commands.filter(command => alive(command.pid)).map(command => command.doing);
+    if (doing.length) return doing.includes('waiting') ? 'waiting' : 'listening';
+    return running || Date.now() - lastCommand < AWAY_MS ? 'working' : 'away';
+  };
+  const until = line => {
+    if (line.from === 'agent') return line.at + readingTime(line.text);
+    return line.read ? line.readAt + 6000 : line.at + 20000;
+  };
+  const shownIn = view => {
+    const now = Date.now();
+    const lines = view.draft?.open ? talk.slice(-4)
+      : talk.filter(line => until(line) > now).slice(-3);
+    return lines.map(({id, from, text, read}) => ({id, from, text, read}));
+  };
+
+  // Tells every page what changed, and comes back when something is about to.
+  function refresh() {
+    const now = Date.now();
+    talk = talk.filter(line => !line.read || now - line.at < TALK_MS).slice(-20);
+    for (const view of views.values()) {
+      const wanted = {mode: mode(), talk: shownIn(view)};
+      const known = JSON.stringify(wanted);
+      if (known === view.known) continue;
+      view.known = known;
+      send(view, wanted);
+    }
+    clearTimeout(timer);
+    const next = [lastCommand + AWAY_MS, ...talk.map(until)].filter(at => at > now);
+    // A command that was killed cannot say that it stopped listening.
+    if (commands.length) next.push(now + 5000);
+    if (next.length) timer = setTimeout(refresh, Math.min(...next) - now + 20).unref();
+  }
+
+  // Reads the folder again. It says all there is to know, so a missed event does no harm.
+  function sort() {
+    const names = fs.readdirSync(folder).sort();
+    const waiting = new Set(names.map(name => /^in-\d+-(.+)\.json$/.exec(name)?.[1]).filter(Boolean));
+    for (const line of talk) {
+      if (line.from === 'person' && !line.read && !waiting.has(line.id)) Object.assign(line, {read: true, readAt: Date.now()});
+    }
+    for (const name of names.filter(name => /^out-\d+-.+\.json$/.test(name))) {
+      const answer = read(name);
+      remove(name);
+      if (typeof answer?.text === 'string') talk.push({id: name, from: 'agent', text: answer.text, at: Date.now(), read: true});
+    }
+    commands = names.map(name => /^agent-(\d+)\.json$/.exec(name)).filter(Boolean)
+      .map(([name, pid]) => ({name, pid: Number(pid), doing: read(name)?.doing}));
+    for (const {name, pid} of commands) if (!alive(pid)) remove(name);
+    unread = waiting.size;
+    if (context) context.__pwNote = unread > 0;
+    refresh();
+  }
+  const look = () => quietly(sort);
+
+  function typing(active) {
+    if (!active) {
+      typingSince = 0;
+      remove('typing');
+    } else if (Date.now() - typingSince > 700) {
+      typingSince = Date.now();
+      fs.writeFileSync(file('typing'), '', {mode: 0o600});
+    }
+  }
+
+  function receive(view, text) {
+    text = text.trim().slice(0, LIMIT);
+    if (!text) return;
+    const id = crypto.randomUUID().slice(0, 8);
+    const pages = [...views.keys()];
+    const at = Date.now();
+    write(`in-${at}-${id}.json`, {id, text, at, tab: pages.length > 1 ? pages.indexOf(view.page) : null});
+    talk.push({id, from: 'person', text, at, read: false});
+    introduced = true;
+    fs.writeFileSync(KNOWN(folder), '', {mode: 0o600});
+    look();
+  }
+
+  // Only code in our own world of the page can call this.
+  function hear(view, {payload, executionContextId}) {
+    const message = JSON.parse(payload);
+    if (message.type === 'ready') {
+      Object.assign(view, {contextId: executionContextId, hidden: filming, known: ''});
+      if (!watcher) open();
+      send(view, {intro: !introduced, hidden: filming, act: view.act, must: true,
+        draft: view.draft && {...view.draft, idle: Date.now() - view.last}});
+      return refresh();
+    }
+    if (executionContextId !== view.contextId) return;
+    if (message.type === 'send' || message.active) view.last = Date.now();
+    if (message.type === 'introduced') introduced = true;
+    else if (message.type === 'send') receive(view, String(message.text));
+    else if (message.type === 'draft') {
+      view.draft = {text: String(message.text).slice(0, LIMIT), open: !!message.open, focused: !!message.focused};
+      if (message.active) typing(true);
+      else if (!view.draft.open || !view.draft.text && typingSince) typing(false);
+      refresh();
+    }
+  }
+
+  function open() {
+    fs.mkdirSync(folder, {recursive: true, mode: 0o700});
+    remove('typing');
+    write('browser.json', {pid: process.pid});
+    watcher = fs.watch(folder, look);
+    watcher.on('error', () => {});
+    round = setInterval(look, LOOK_MS).unref();
+    heartbeat = setInterval(() => { for (const view of views.values()) send(view, {}); }, HEARTBEAT_MS).unref();
+    look();
+  }
+
+  // The person goes first. Right before each click and key of the agent, this looks whether they
+  // are writing or have written something, and then it ends the agent's command.
+  const stop = call => {
+    acts.delete(call);
+    quietly(() => fs.existsSync(file('stopped.json')) || write('stopped.json', {acted: acts.size}));
+    throw new Stop('The person is writing to you in the page.');
+  };
+  // The page has the last word: it knows a key before this process does. If nobody is writing,
+  // it gives the focus back to the agent for this one step.
+  async function act(view, kind, {call, at, must} = {}) {
+    if (unread) look();  // somebody may have read them a moment ago
+    if (!must && (unread || Date.now() - typingSince < PAUSE_MS)) stop(call);
+    if (call) acts.add(call);
+    if (!view) return;
+    const before = view.act;
+    Object.assign(view, {act: kind, call});
+    if (await soon(send(view, {act: kind, at, must})) !== 'writing') return;
+    view.act = before;
+    stop(call);
+  }
+  const rest = (view, kind = '') => {
+    if (view.act !== kind) send(view, {act: view.act = kind, must: true});
+  };
+  const listener = {
+    // Playwright calls this before every click and key, and before it looks what is under the cursor.
+    onBeforeInputAction: ({metadata}, {attribution: {page}}, at) => act(views.get(page),
+      /^(keyboard|fill|press|type)/.test(metadata.method) ? 'keys' : 'mouse',
+      // A mouse button or a key that is down has to come up again.
+      {call: metadata.id, at, must: page.mouse._buttons.size + page.keyboard._pressedKeys.size > 0}),
+    onAfterCall: ({metadata}, {attribution: {page}}) => {
+      const view = views.get(page);
+      if (view?.call === metadata.id) rest(view, view.script ? 'script' : '');
+    },
+  };
+  const hide = view => {
+    if (view.hidden) return Promise.resolve();
+    view.hidden = true;
+    return soon(send(view, {hidden: true}));
+  };
+
+  return {
+    // Playwright prepares a new page, and none of the page's own code has run yet.
+    async install(frameSession) {
+      try {
+        const page = frameSession._page;
+        const client = frameSession._client;
+        const view = {page, client, contextId: 0, draft: null, last: 0, act: '', script: false, hidden: false, known: ''};
+        views.set(page, view);
+        page.on('close', () => views.delete(page));
+        const server = page.browserContext;
+        if (!server.__pwGuide) {
+          server.__pwGuide = true;
+          server.instrumentation.addListener(listener, server);
+        }
+        const others = frameSession._onBindingCalled;
+        frameSession._onBindingCalled = event => event.name === BINDING
+          ? quietly(() => hear(view, event)) : others.call(frameSession, event);
+        // Pictures of the page show the page. The box comes back when the command is done.
+        const prepare = page.screenshotter._preparePageForScreenshot;
+        page.screenshotter._preparePageForScreenshot = async function(...args) {
+          await hide(view);
+          return prepare.apply(this, args);
+        };
+        await Promise.all([
+          client.send('Runtime.addBinding', {name: BINDING, executionContextName: WORLD}),
+          client.send('Page.addScriptToEvaluateOnNewDocument', {
+            source: guideSource({limit: LIMIT, binding: BINDING, pause: PAUSE_MS}), worldName: WORLD, runImmediately: true,
+          }),
+        ]);
+      } catch {
+        recorder?.emit('guide_unavailable');
+      }
+    },
+    attend(backend, browserContext, FinalError) {
+      context = browserContext;
+      Stop = FinalError || Error;
+      const callTool = backend.callTool;
+      backend.callTool = async function(name, params, ...others) {
+        running++;
+        lastCommand = Date.now();
+        acts.clear();
+        if (name === 'browser_start_video') filming = true;
+        look();
+        if (filming) await Promise.all([...views.values()].map(hide));
+        // These scripts look for themselves what is under the cursor.
+        const script = path.basename(params?.filename || '').startsWith('interaction-');
+        let result;
+        try {
+          if (script) await Promise.all([...views.values()].map(view => act(Object.assign(view, {script}), 'script')));
+          return result = await callTool.call(this, name, params, ...others);
+        } catch (error) {
+          if (!script || !(error instanceof Stop)) throw error;
+          return result = {isError: true, content: [{type: 'text', text: `### Error\n${error}`}]};
+        } finally {
+          running--;
+          lastCommand = Date.now();
+          if (name === 'browser_stop_video' || name === 'browser_start_video' && (!result || result.isError)) filming = false;
+          for (const view of views.values()) {
+            view.script = false;
+            rest(view);
+            if (view.hidden && !filming) send(view, {hidden: view.hidden = false});
+          }
+          look();
+        }
+      };
+    },
+    // The agent closes its session. In the person's own Chrome the pages stay, so the light has to go.
+    async leave() {
+      watcher?.close();
+      clearTimeout(timer);
+      clearInterval(heartbeat);
+      clearInterval(round);
+      quietly(() => { remove('browser.json'); remove('typing'); });
+      await soon(Promise.all([...views.values()].map(view => send(view, {gone: true}))));
+    },
+    views,
+  };
+}
+
+// The box is a courtesy. If it cannot be added, the browser must still work.
+function instrument(source, recorder, folder = process.env.PW_NOTES_DIR) {
+  const patches = [
+    ['promises2.push(this._client.send("Runtime.runIfWaitingForDebugger"));',
+      anchor => `if (this._isMainFrame() && !this._page.isStorageStatePage) promises2.push(globalThis.__pwGuide.install(this));\n        ${anchor}`],
+    ['const backend = new BrowserBackend(contextConfig, browserContext, browserTools);',
+      anchor => `${anchor}\n  globalThis.__pwGuide.attend(backend, browserContext, NonRecoverableDOMError);`],
+    ['if (method === "stop") {', anchor => `${anchor}\n          await globalThis.__pwGuide.leave();`],
+  ];
+  if (!folder || patches.some(([anchor]) => source.split(anchor).length !== 2)) {
+    recorder?.emit('guide_unavailable');
+    return source;
+  }
+  globalThis.__pwGuide = createGuide(folder, recorder);
+  return patches.reduce((text, [anchor, patch]) => text.replace(anchor, () => patch(anchor)), source);
+}
+
+module.exports = {createGuide, instrument, readingTime};

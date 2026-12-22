@@ -74,6 +74,7 @@ pw listen start '<message list>' --name chat --on added --key data-id --new-at e
 | Exit | `status` | Meaning |
 |---|---|---|
 | 0 | `event` | Changes delivered. |
+| 0 | `note` | The person wrote to you in the page: [Notes from the person](cli.md#notes-from-the-person). Nothing of the page's changes is lost; run `next` again for those. |
 | 124 | `timeout` | Nothing happened before `--timeout` (same code as coreutils `timeout`). |
 | 3 | `lost` | The listener is gone. `reason` says why and `hint` says what to do. |
 | 1 | — | Error, reported on stderr, for example the browser closed while waiting. |
@@ -83,6 +84,7 @@ pw listen start '<message list>' --name chat --on added --key data-id --new-at e
 - `page_changed`: the page reloaded, navigated away or its tab closed. Run `start` again once the page is ready.
 - `target_removed`: the watched element left the page and could not be followed (a bound ref, or no unique replacement within 10 seconds). Snapshot and `start` on the new element.
 - `stopped`: `pw listen stop` removed the listener while you waited.
+- `closed`: you waited only for a note from the person, and the browser was closed.
 
 Queued changes are always delivered before a listener is reported lost.
 

@@ -7,12 +7,13 @@
 | Command | What it does |
 |---|---|
 | `pw setup [--json]` | Installs what is missing, then tests everything. Safe to repeat. |
-| `pw doctor [--json]` | Checks the installation without changing anything, and says which browser is in use. |
+| `pw doctor [--json]` | Checks the installation without changing anything. Says whether setup is done, how to call `pw` here, and which browser is in use. |
 | `pw replace <target> <text> [--submit]` | Clears a field, types, and checks the field really holds the text. `--submit` presses Enter. Better than `fill` for fields that format what you type. |
 | `pw screenshot [target] [--full-page] [--output path]` | Saves a screenshot and prints its path. See [seeing.md](seeing.md). |
 | `pw observe [target]` | Timed frames on one contact sheet. See [seeing.md](seeing.md). |
 | `pw video start [file.webm]`, `pw video stop` | Records the page. See [seeing.md](seeing.md). |
 | `pw listen start`, `next`, `list`, `stop` | Wakes you when the page changes. See [listening.md](listening.md). |
+| `pw notes`, `pw say "<text>"` | Reads what the person wrote to you in the page, and answers there. See [Notes from the person](#notes-from-the-person). |
 | `pw pair --install`, `pw unpair` | Connects or forgets the person's own Chrome. See [logins.md](logins.md). |
 | `pw diagnose [--failures] [--limit 10] [--json]` | Your recent commands: how long each took and why it failed. |
 
@@ -49,6 +50,21 @@ A target is a ref from the latest snapshot (`e12`), a CSS selector or a Playwrig
 
 `close-all`, `kill-all`, `tray` and `attach` are switched off because they reach into other sessions. `tab select` is switched off because it pulls Chrome in front of whatever the person is doing; work in another tab through `page.context().pages()` in `pw run-code`.
 
+## Notes from the person
+
+In a window the person can see, every page has a gold light around it and a small bar at the bottom. The bar opens a box where they write to you. The light goes out when you run `pw close`.
+
+```json
+{"status": "note", "notes": [{"text": "Not that one, take the window seat", "at": "2026-12-22T08:01:57Z", "tab": 1}]}
+```
+
+- `pw notes` prints all new notes at once and marks them as read, which the person sees. Without any it prints `"status": "none"`, and under `earlier` the last few you have already been given, in case you missed what a wait in the background printed. `tab` is only there when several tabs are open, and says where they wrote it.
+- **The person goes first.** A command that acts on the page (a click, typing, another address, `run-code`) does not start while a note is unread. If it is already running when they start to write, it stops before its next click or key. Both end with exit code 4, and the message says whether the command was not done or stopped halfway. While they are still writing, the command waits for them, at most a minute. Commands that only look, such as `snapshot`, still run and remind you of the note.
+- `pw listen next` returns as soon as they write, with the same JSON and exit code 0. It also works without any listener, when you only wait for the person.
+- `pw say` shows up to 400 characters of plain text in the page. If it ends with exit code 1, nobody can see a box: say it in the chat.
+- Screenshots, contact sheets, videos and snapshots never show the light or the box.
+- `PW_GUIDE=0` in front of `pw open` leaves both out until the browser closes.
+
 ## Settings
 
 Set these as environment variables when the default does not fit.
@@ -57,6 +73,7 @@ Set these as environment variables when the default does not fit.
 |---|---|
 | `PW_BROWSER_MODE=standalone` or `existing` | Forces the separate browser or the person's own Chrome. |
 | `PW_ACTION_VISUALS=0` | Hides the cursor. |
+| `PW_GUIDE=0` or `1` | Leaves out the light and the box, or shows them in a browser without a window too. Set it on `pw open`. |
 | `PW_OUTPUT_DIR` | Folder for screenshots, contact sheets and page snapshots. |
 | `PW_ATTACH_TIMEOUT` | Seconds to wait for the person's own Chrome to connect. Default 60. |
 | `PW_PLAYWRIGHT_CLI` | Another Playwright CLI command. This skill is tested with `@playwright/cli@0.1.19`. |
@@ -66,6 +83,6 @@ Set these as environment variables when the default does not fit.
 1. Read the message. Most of them say what to do.
 2. Take a new `pw snapshot`: the page may have moved on, and old refs go stale.
 3. Run `pw diagnose --failures`. It keeps the last 200 commands of this conversation on this computer: times, exit codes and kinds of error. It never stores addresses, page text, what you typed, or credentials.
-4. Run `pw doctor`. If it reports a problem, run `pw setup`.
+4. Run `pw doctor`. If it does not say "Ready", run `pw setup`.
 
 Known: opening an `.svg` file by itself makes Playwright CLI 0.1.19 time out after 30 seconds. Open a page that shows it instead.
