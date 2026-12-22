@@ -47,6 +47,8 @@
   .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   section { padding-block: clamp(72px, 10vw, 136px); }
+  .proof { padding-block: clamp(44px, 5vw, 72px); border-bottom: 1px solid var(--line); }
+  .proof p { font-size: clamp(23px, 2.7vw, 36px); line-height: 1.35; letter-spacing: -0.015em; text-wrap: pretty; }
   .sense { display: grid; gap: clamp(32px, 4vw, 56px); }
   .intro { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); gap: 20px clamp(32px, 6vw, 96px); align-items: end; }
   .intro p { max-width: 33em; }
@@ -136,6 +138,10 @@
 </header>
 
 <main>
+  <section class="proof">
+    <p class="wrap">On its first day, browser-sense got into <a href="https://github.com/sickn33/agentic-awesome-skills">a list with more than 54,000 stars</a>, and four developers sent <a href="https://github.com/Veer376/browser-sense/pulls?q=is%3Apr+is%3Amerged+merged%3A%3C2026-12-22T18%3A30%3A00Z+-author%3AVeer376">five fixes</a>. All five are in.</p>
+  </section>
+
   <section>
     <div class="wrap sense">
       <div class="intro">
