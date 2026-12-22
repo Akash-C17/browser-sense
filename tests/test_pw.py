@@ -437,7 +437,7 @@ class InteractionTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), "Click: center-point fallback (10.0, 20.0)\n")
         generated = run.call_args.args[0]
         self.assertIn("aria-ref=", generated)
-        self.assertIn("elementFromPoint", generated)
+        self.assertIn("elementsFromPoint", generated)
         self.assertIn("target center is not hittable", generated)
         self.assertIn("page.mouse.move", generated)
         self.assertIn("page.mouse.down", generated)

@@ -205,7 +205,7 @@ class GuideE2E(unittest.TestCase):
         self.assertIn('"paid"', self.paid())
         self.assertIn('"Q"', self.ok("eval", "() => document.getElementById('name').value"))
         after = self.look()
-        self.assertEqual((after["typed"], "open" in after["is"], "aside" in after["is"]), ("draft", True, False))
+        self.assertEqual((after["typed"], "open" in after["is"]), ("draft", True))
         # The agent has the focus now. The person just writes on.
         self.person("await write(' two'); await press('Backspace'); await write('o')")
         self.assertEqual(self.look()["typed"], "draft two")

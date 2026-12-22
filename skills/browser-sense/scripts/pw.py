@@ -490,6 +490,7 @@ def _actionability_timeout(result: subprocess.CompletedProcess[str]) -> bool:
 
 
 def _interaction_target_js() -> str:
+    # X-PW-GUIDE is the chat with the person. It lets the agent's clicks through, so it covers nothing.
     return r"""
   const selector = /^(?:f\d+)?e\d+$/.test(config.target)
     ? `aria-ref=${config.target}`
@@ -516,7 +517,7 @@ def _interaction_target_js() -> str:
     if (rect.width <= 0 || rect.height <= 0) throw new Error('target has no visible bounds');
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
-    const hit = document.elementFromPoint(x, y);
+    const hit = document.elementsFromPoint(x, y).find(seen => seen.nodeName !== 'X-PW-GUIDE');
     if (!hit || (hit !== node && !node.contains(hit))) throw new Error('target center is not hittable');
   });
   const bounds = await element.boundingBox();
@@ -547,7 +548,7 @@ def _click_fallback_code(config: dict[str, object]) -> str:
   await page.mouse.move(point.x, point.y);
   if (outerFrameElement) {{
     const frameHittable = await outerFrameElement.evaluate((frameNode, current) => {{
-      const hit = document.elementFromPoint(current.x, current.y);
+      const hit = document.elementsFromPoint(current.x, current.y).find(seen => seen.nodeName !== 'X-PW-GUIDE');
       return Boolean(hit && (hit === frameNode || frameNode.contains(hit)));
     }}, point);
     if (!frameHittable) throw new Error('target frame is covered at fallback point');
@@ -560,7 +561,8 @@ def _click_fallback_code(config: dict[str, object]) -> str:
   const offset = {{ x: point.x - currentBounds.x, y: point.y - currentBounds.y }};
   const confirmed = await element.evaluate((node, current) => {{
     const rect = node.getBoundingClientRect();
-    const hit = document.elementFromPoint(rect.left + current.x, rect.top + current.y);
+    const hit = document.elementsFromPoint(rect.left + current.x, rect.top + current.y)
+      .find(seen => seen.nodeName !== 'X-PW-GUIDE');
     return Boolean(hit && (hit === node || node.contains(hit)));
   }}, offset);
   if (!confirmed) throw new Error('target moved away from fallback point');

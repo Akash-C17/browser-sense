@@ -176,6 +176,28 @@ class OwnChromeE2E(unittest.TestCase):
         self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], told)
         self.assertEqual(self.page()["name"], text)
 
+    def test_a_press_on_the_chat_never_lands_on_the_page(self):
+        """The page has its Pay button right under the button of the chat."""
+        self.ok("open", self.live.base + "/guide.html")
+        self.live.opened = True
+        script = {
+            "it looks": ("interaction-slow.js", "await page.waitForTimeout(1500);", 0),
+            "it clicks": ("click.js", "const at = await page.evaluate(() => [innerWidth - 57, innerHeight - 57]);"
+                          " await page.mouse.click(...at, {delay: 1500});", 1),
+        }
+        for what, (name, steps, clicks) in script.items():
+            with self.subTest(what):
+                self.person("await openBox(); await press('Escape'); await wait(400)")
+                self.ok("eval", "() => { window.pays = 0; document.getElementById('pay').onclick = () => { window.pays++; }; return 1; }")
+                path = self.live.cwd / name
+                path.write_text(f"async page => {{ {steps} }}", encoding="utf-8")
+                running = self.live.spawn("run-code", f"--filename={path}")
+                seen = self.person("await wait(900); await openBox(); await wait(300); return look()")
+                running.communicate(timeout=60)
+                self.assertIn("open", seen["is"], "the chat did not open")
+                # They share one mouse, so their press can undo a click of the agent that takes this long.
+                self.assertLessEqual(self.person("return page.evaluate(() => window.pays)"), clicks)
+
     def test_the_person_writes_on_while_a_new_page_comes(self):
         self.ok("open", self.live.base + "/guide.html")
         self.live.opened = True

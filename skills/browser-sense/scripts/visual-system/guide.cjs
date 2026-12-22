@@ -22,7 +22,6 @@ iframe{position:absolute;right:0;bottom:0;width:min(372px,100%);height:0;max-hei
 .button .ink{fill:#fff}
 .button b{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#ffd95a;color:#111214;font:700 12px/20px system-ui,-apple-system,sans-serif;text-align:center;box-shadow:0 0 0 2px #111214}
 .button b:empty{display:none}
-.aside iframe,.aside .button{pointer-events:none}
 @keyframes in{from{opacity:0}}
 @keyframes pop{from{opacity:0;transform:scale(.4)}}
 @keyframes flare{0%{opacity:0}22%{opacity:.85}100%{opacity:0}}
@@ -358,11 +357,15 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
       intro = false;
     }, 6000);
   };
-  // The chat steps aside when the agent points at something under it, and only then.
-  const covers = point => !point || [frame, button].some(part => {
-    const {left, right, top, bottom} = part.getBoundingClientRect();
-    return point.x >= left - 1 && point.x <= right + 1 && point.y >= top - 1 && point.y <= bottom + 1;
-  });
+  // When the agent points at something under the chat, the chat opens at that point and nowhere
+  // else. A press of the person's must never fall through it onto the page.
+  const letThrough = point => {
+    const covered = point && [frame, button].some(part => {
+      const {left, right, top, bottom} = part.getBoundingClientRect();
+      return point.x >= left - 1 && point.x <= right + 1 && point.y >= top - 1 && point.y <= bottom + 1;
+    });
+    all.style.clipPath = covered ? `path(evenodd, "M0 0H99999V99999H0ZM${point.x - 3} ${point.y - 3}h6v6h-6Z")` : '';
+  };
   const shine = () => {
     if (since(shone) < 1150) return;
     shone = performance.now();
@@ -405,7 +408,7 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
     if ('act' in message) {
       act = message.act;
       keys = message.keys || null;
-      is('aside', act === 'script' || act === 'mouse' && covers(message.at));
+      letThrough(act === 'mouse' && message.at);
       if (act) { shine(); leave(); }
       // Keys in a frame of the page do not pass by here, so the person gets the focus back at once.
       else if (mine && isOpen() && inFrame()) enter();
