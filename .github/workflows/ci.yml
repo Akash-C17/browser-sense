@@ -31,13 +31,13 @@ jobs:
         exclude:
           - {os: ubuntu-latest, python: '3.9'}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: python scripts/check_publication.py
@@ -54,13 +54,13 @@ jobs:
         os: [macos-15, windows-latest, ubuntu-latest]
         part: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: python scripts/e2e.py --part ${{ matrix.part }}/3 --jobs 2
@@ -81,10 +81,10 @@ jobs:
       CLAUDE_CODE_SESSION_ID: somebody-new
       PYTHONUTF8: '0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npx -y skills add ./ -g -y
@@ -96,7 +96,7 @@ jobs:
       - run: ~/.local/bin/pw screenshot --output hello.png
       - run: ~/.local/bin/pw doctor
       - run: ~/.local/bin/pw close
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: hello-${{ matrix.shell }}

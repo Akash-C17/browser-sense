@@ -35,9 +35,11 @@ class OwnChromeE2E(unittest.TestCase):
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(self.stop_chrome)
         port = profile / "DevToolsActivePort"
-        for _ in range(100):
-            if port.is_file() and port.read_text().strip():
-                break
+        # A busy test machine that starts several browsers at once can need more than ten seconds for one.
+        end = time.monotonic() + 60
+        while not (port.is_file() and port.read_text().strip()):
+            self.assertIsNone(self.chrome.poll(), "Chrome stopped while it was starting")
+            self.assertLess(time.monotonic(), end, "Chrome did not start within a minute")
             time.sleep(0.1)
         self.port = port.read_text().split()[0]
         opener = self.live.cwd / ("opener.exe" if support.WINDOWS else "chrome")
