@@ -29,12 +29,24 @@ def names(suite: unittest.TestSuite) -> list[str]:
     return found
 
 
-def run(group: list[str]) -> tuple[bool, float, str]:
+# Windows itself ran out of network buffers for a moment. It says nothing about the skill.
+MACHINE_TROUBLE = "ERR_NO_BUFFER_SPACE"
+
+
+def only_machine_trouble(report: str) -> bool:
+    failures = report.split("=" * 70)[1:]
+    return bool(failures) and all(MACHINE_TROUBLE in failure for failure in failures)
+
+
+def run(group: list[str], again: bool = True) -> tuple[bool, float, str]:
     started = time.monotonic()
     result = subprocess.run(
         [sys.executable, "-m", "unittest", *group], cwd=ROOT / "tests", encoding="utf-8", errors="replace",
         capture_output=True, env=dict(os.environ, BROWSER_SENSE_E2E="1"), check=False,
     )
+    if result.returncode != 0 and again and only_machine_trouble(result.stderr):
+        print(f"{MACHINE_TROUBLE}: this machine had no network for a moment. Running the group once more.", flush=True)
+        return run(group, again=False)
     return result.returncode == 0, time.monotonic() - started, result.stderr
 
 
