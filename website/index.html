@@ -116,7 +116,7 @@
       <h1>Give your agent ears</h1>
       <p>Stop typing “done”. When somebody replies, a build finishes or you sign in, your agent hears it in the browser and carries on.</p>
       <p>Want a say? Write to it right there in the page. It reads that before its next click.</p>
-      <a class="button" id="first" href="#setup" data-copy>Copy the prompt</a>
+      <a class="button" id="first" href="#setup" data-copy data-goatcounter-click="copy-prompt-top">Copy the prompt</a>
       <small>Free. For Claude Code, Codex and Antigravity, on Mac, Windows and Linux.</small>
     </div>
     <div class="stage">
@@ -221,7 +221,7 @@
 npx -y skills add Veer376/browser-sense -g -y
 Then follow ~/.agents/skills/browser-sense/references/setup.md
 When it works, ask me whether my other coding agents should get it too.</pre>
-        <button class="button" id="copy" data-copy>Copy the prompt</button>
+        <button class="button" id="copy" data-copy data-goatcounter-click="copy-prompt-setup">Copy the prompt</button>
       </div>
       <ol class="next">
         <li><b>It gets ready</b><span>Your agent installs what is missing and tests everything. That takes about a minute.</span></li>
@@ -247,11 +247,13 @@ When it works, ask me whether my other coding agents should get it too.</pre>
 
 <footer>
   <div class="wrap">
-    <p>An independent project by <a href="https://github.com/Veer376">Veer376</a>, built on Playwright CLI. Not an official product of Microsoft, Google, OpenAI or Anthropic.</p>
+    <p>An independent project by <a href="https://github.com/Veer376">Veer376</a>, built on Playwright CLI. Not an official product of Microsoft, Google, OpenAI or Anthropic. This page counts visits and copies, without cookies. The tool itself counts nothing.</p>
     <nav><a href="https://github.com/Veer376/browser-sense">GitHub</a><a href="https://github.com/Veer376/browser-sense/issues/new?template=what_you_did.yml">Tell me what you did with it</a></nav>
   </div>
 </footer>
 
+<!-- Counts visits and copies. The fixed version and its hash make sure that it stays the script we read. -->
+<script data-goatcounter="https://browser-sense.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js" crossorigin="anonymous" integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>
 <script src="cursor.js"></script>
 <script src="sound.js"></script>
 <script>
