@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up browser-sense</title>
+<meta name="description" content="The page your agent opens while it sets up browser-sense: connect your Chrome, then say hi.">
+<meta name="robots" content="noindex">
+<meta name="browser-sense" content="setup">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;700&family=Onest:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../site.css">
+<style>
+  html, body { height: 100%; }
+  .sky { min-height: 100%; display: grid; grid-template-rows: auto 1fr; }
+  main { width: min(660px, 100% - 40px); margin-inline: auto; display: grid; align-content: center; padding-block: 12px 110px; }
+  section { display: grid; gap: 14px; justify-items: center; text-align: center; }
+  h1 { font-size: clamp(32px, 5.6vw, 52px); }
+  .lead { max-width: 32em; text-wrap: balance; }
+  #mark { width: clamp(96px, 16vw, 140px); aspect-ratio: 1; margin-bottom: 16px; padding: 0; border: 0; background: none; --rim: 3.8px; }
+  #mark sense-cursor { display: block; width: 100%; height: 100%; }
+
+  .steps { width: 100%; display: grid; gap: 12px; margin-block: 18px 8px; text-align: left; }
+  .steps li { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 6px 16px; padding: 18px 20px; border-radius: 22px; background: #1b1c20; }
+  .steps b { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--day); color: #111214; font-weight: 600; }
+  .steps p { font-weight: 500; }
+  .steps small, .small { font-size: 15px; font-weight: 400; color: #b4b6bc; }
+  .steps small { display: block; }
+  .token { display: inline-flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: 12px; background: #0f1013; font: 13px/1 var(--mono); color: #b4b6bc; }
+  .token svg { width: 18px; height: 18px; fill: none; stroke: var(--day); stroke-width: 1.7; stroke-linejoin: round; }
+  @media (max-width: 600px) { .steps li { grid-template-columns: 40px 1fr; } .steps li > :nth-child(3) { grid-column: 2; justify-self: start; } }
+
+  /* From the words to the box in the corner. */
+  .there { position: absolute; right: 170px; bottom: 122px; display: flex; align-items: flex-start; gap: 14px; color: var(--day); font-size: 21px; font-weight: 600; line-height: 1; }
+  .there svg { width: 92px; height: 85px; margin-top: 6px; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .there path { stroke-dasharray: 220; animation: draw 0.9s 0.5s ease-out both; }
+  .there path + path { animation-delay: 1.2s; animation-duration: 0.3s; }
+  @keyframes draw { from { stroke-dashoffset: 220; } }
+  @media (max-width: 700px) { .there { right: 40px; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="sky" id="sky" data-state="night">
+  <div class="top wrap"><a class="name" href="../"><sense-cursor></sense-cursor>browser-sense</a></div>
+  <main>
+    <section id="chrome" hidden>
+      <h1>Connect your Chrome</h1>
+      <p class="lead">Then your agent can use the sites you are signed in to.</p>
+      <ol class="steps">
+        <li><b>1</b><p>Add the Playwright Extension <small>By Microsoft, free. Click "Add to Chrome" there</small></p>
+          <a class="button" href="https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm" target="_blank" rel="noopener">Open its page</a></li>
+        <li><b>2</b><p>Copy the token <small>A page with it opens by itself</small></p>
+          <span class="token" aria-hidden="true">…TOKEN=k3Q9…<svg viewBox="0 0 18 18"><rect x="6" y="6" width="9.5" height="9.5" rx="2"/><path d="M12 3.6V3a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v7A1.5 1.5 0 0 0 4 11.5"/></svg></span></li>
+      </ol>
+      <p>That's all. Your agent notices the copy and goes on. Don't paste it anywhere.</p>
+      <p class="small">No page with a token? Click the puzzle piece at the top right, then Playwright Extension.<br>Don't want this? Tell your agent "skip".</p>
+    </section>
+
+    <section id="here" hidden>
+      <button id="mark" type="button" aria-label="Turn on the light"><sense-cursor data-pw-state="listen"></sense-cursor></button>
+      <h1 id="title">Your agent controls this page</h1>
+      <p class="lead" id="lead">The gold light shows where it works. You can write to it there at any time.</p>
+      <p class="lead" id="after" hidden>If you like it, <a href="https://github.com/Veer376/browser-sense" target="_blank" rel="noopener">a star helps other people find it</a>.</p>
+    </section>
+
+    <section id="nobody" hidden>
+      <h1>This page is for your agent</h1>
+      <p class="lead">Give your agent the <a href="../#setup">setup prompt</a>. It opens this page by itself.</p>
+    </section>
+  </main>
+  <p class="there" id="there" hidden>Say hi here<svg viewBox="0 0 130 120" aria-hidden="true"><path d="M6 6C40 8 96 30 104 108"/><path d="M88 94 104.5 110 117 91"/></svg></p>
+</div>
+<script src="../cursor.js"></script>
+<script src="../sound.js"></script>
+<script>
+{
+  const el = id => document.getElementById(id);
+  const show = id => { for (const name of ['chrome', 'here', 'nobody']) el(name).hidden = name !== id; };
+
+  // The skill marks pages it opened, so this page knows when an agent is here.
+  const arrived = () => {
+    if (!document.documentElement.hasAttribute('data-pw-browser-automation')) return false;
+    show('here');
+    el('there').hidden = false;
+    return true;
+  };
+  if (!arrived()) {
+    const door = new MutationObserver(() => { if (arrived()) door.disconnect(); });
+    door.observe(document.documentElement, { attributes: true });
+    if (location.hash === '#chrome') show('chrome');
+    else setTimeout(() => { if (el('here').hidden) show('nobody'); }, 1500);
+  }
+
+  // The agent presses the arrow when it has read the first message. Night turns into day.
+  el('mark').addEventListener('click', () => {
+    const area = el('sky').getBoundingClientRect();
+    const box = el('mark').getBoundingClientRect();
+    el('sky').style.setProperty('--from-x', `${box.left - area.left}px`);
+    el('sky').style.setProperty('--from-y', `${box.top - area.top}px`);
+    el('sky').dataset.state = 'day';
+    el('mark').firstElementChild.play('heard');
+    play('heard');
+    el('there').hidden = true;
+    el('title').textContent = 'It heard you';
+    el('lead').textContent = 'This works on every page with the gold light. Now ask your agent for something real.';
+    el('after').hidden = false;
+  });
+}
+</script>
+</body>
+</html>
