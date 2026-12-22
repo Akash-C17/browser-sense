@@ -1,0 +1,1233 @@
+"""`pw listen`: page-change listeners that deliver one JSON batch per `next`.
+
+The observer and its queue live inside the page (`window.__pwListen`), so the
+adapter itself stays stateless between commands. `next` waits in short rounds
+and releases the session lock between them, so other `pw` commands for the same
+session keep working while an agent waits in the background.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import math
+import os
+import re
+import sys
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, ContextManager
+
+KINDS = ("added", "removed", "text", "attr")
+DEFAULT_ON = "added,text"
+DEFAULT_NAME = "default"
+NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
+REF_RE = re.compile(r"^(?:f\d+)?e\d+$")
+KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$")
+NEW_AT = ("end", "start")
+# Commands whose page effects should not wake the agent that issued them.
+INTERACTION_COMMANDS = frozenset(
+    "open goto type click dblclick fill drag drop hover select upload check uncheck "
+    "press keydown keyup mousemove mousedown mouseup mousewheel reload go-back go-forward "
+    "replace".split()
+)
+# These act on the page without any input event the page could notice.
+SILENT_COMMANDS = frozenset(("dialog-accept", "dialog-dismiss"))
+SELF_GRACE_MS = 1500
+ACTION_WINDOWS = 20
+ROUND_SECONDS = 2.0
+ROUND_GAP_SECONDS = 0.2
+POLL_MS = 150
+DEBOUNCE_CAP_MS = 5000
+TARGET_GRACE_MS = 10_000
+RUN_CODE_ATTEMPTS = 3
+CALL_TIMEOUT_SECONDS = 45.0  # Upper bound for one upstream call (a round is ~2s plus debounce).
+RETRY_SECONDS = 1.0
+MAX_QUEUE = 200
+MAX_ITEMS = 50
+MAX_TEXT = 300
+MAX_KEYS = 5000  # Item ids a --key listener remembers; the oldest are forgotten first.
+EXIT_EVENT = 0
+EXIT_ERROR = 1
+EXIT_LOST = 3
+EXIT_TIMEOUT = 124  # Same as coreutils `timeout`.
+ITEM_FIELDS = ("seq", "kind", "key", "text", "tag", "role", "label", "attr", "before", "after")
+LOST_HINTS = {
+    "page_changed": "The page reloaded, navigated away or its tab closed. Run `pw listen start` again.",
+    "target_removed": "The watched element left the page and no unique replacement matched its selector. "
+                      "Take a snapshot and run `pw listen start` on the new element.",
+    "stopped": "The listener was stopped.",
+}
+
+
+class ListenError(RuntimeError):
+    pass
+
+
+@dataclass
+class Bridge:
+    """What `pw listen` needs from the adapter, injected to avoid an import cycle."""
+
+    session: str
+    root: Path
+    lock: Callable[[], ContextManager[None]]
+    run_code: Callable[[str], object]
+    is_open: Callable[[], bool]
+    redact: Callable[[str], str]
+
+
+# --------------------------------------------------------------------------
+# Arguments
+
+
+def _duration(value: str, *, allow_zero: bool = False) -> float:
+    raw = value.strip().lower()
+    units = (("ms", 0.001), ("s", 1.0), ("m", 60.0), ("h", 3600.0))
+    multiplier = 1.0
+    for suffix, factor in units:
+        if raw.endswith(suffix):
+            raw, multiplier = raw[: -len(suffix)], factor
+            break
+    try:
+        seconds = float(raw) * multiplier
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid duration: {value}") from exc
+    if not math.isfinite(seconds) or seconds < 0 or (seconds == 0 and not allow_zero):
+        raise argparse.ArgumentTypeError(f"invalid duration: {value}")
+    return seconds
+
+
+def _debounce(value: str) -> float:
+    return _duration(value, allow_zero=True)
+
+
+def _timeout(value: str) -> float | None:
+    if value.strip().lower() in {"0", "none", "never"}:
+        return None
+    return _duration(value)
+
+
+def _name(value: str) -> str:
+    if not NAME_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError(
+            "listener names use 1-40 letters, digits, '.', '_' or '-'"
+        )
+    return value
+
+
+def _kinds(value: str) -> list[str]:
+    parts = [part.strip().lower() for part in value.split(",") if part.strip()]
+    if parts == ["any"]:
+        return list(KINDS)
+    unknown = [part for part in parts if part not in KINDS]
+    if not parts or unknown:
+        raise argparse.ArgumentTypeError(
+            f"--on takes a comma list of {', '.join(KINDS)} or 'any'"
+        )
+    return [kind for kind in KINDS if kind in parts]
+
+
+def _attribute(value: str) -> str:
+    if not KEY_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError("--key takes an attribute name, such as data-id")
+    return value
+
+
+def _csv(value: str) -> list[str]:
+    parts = [part.strip() for part in value.split(",") if part.strip()]
+    if not parts:
+        raise argparse.ArgumentTypeError("expected a comma-separated list")
+    return parts
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(
+        prog="pw listen",
+        description="Listen for page changes and receive them as JSON, one batch per `next`.",
+    )
+    actions = root.add_subparsers(dest="action", required=True, metavar="start|next|list|stop")
+
+    start = actions.add_parser("start", help="attach a listener to an element or the page")
+    start.add_argument("target", nargs="?",
+                       help="CSS selector (re-attaches if the element is replaced) or snapshot ref; "
+                            "omit for the whole page")
+    start.add_argument("--name", type=_name, default=DEFAULT_NAME, help="listener name (default: default)")
+    start.add_argument("--on", type=_kinds, default=_kinds(DEFAULT_ON), metavar="KINDS",
+                       help="added,removed,text,attr or any (default: added,text)")
+    start.add_argument("--match", help="keep only changes whose text contains this (or /regex/flags)")
+    start.add_argument("--attributes", type=_csv, metavar="NAMES",
+                       help="with --on attr: only these attribute names")
+    start.add_argument("--debounce", type=_debounce, default=0.5, metavar="TIME",
+                       help="wait until changes are quiet this long, then deliver them together (default: 500ms)")
+    start.add_argument("--key", type=_attribute, metavar="ATTR",
+                       help="for lists that re-render (chats, feeds): identify items by this attribute, "
+                            "e.g. data-id, and report each item once; rows the page adds back and "
+                            "additions without the attribute are ignored")
+    start.add_argument("--new-at", choices=NEW_AT, dest="new_at",
+                       help="with --key: new items appear at this end of the list; unseen items that "
+                            "appear elsewhere (older history loaded by scrolling) are not reported")
+
+    wait = actions.add_parser("next", help="wait for the next batch of changes")
+    wait.add_argument("name", nargs="?", type=_name, help="listener name; omit for any listener")
+    wait.add_argument("--timeout", type=_timeout, default=600.0, metavar="TIME",
+                      help="give up after this long, exit 124 (default: 10m; 0 waits forever)")
+    wait.add_argument("--include-self", action="store_true",
+                      help="also deliver changes caused by this session's own pw actions")
+
+    actions.add_parser("list", help="show listeners and their pending changes")
+
+    stop = actions.add_parser("stop", help="remove listeners")
+    stop.add_argument("name", nargs="?", type=_name)
+    stop.add_argument("--all", action="store_true")
+    return root
+
+
+# --------------------------------------------------------------------------
+# Local state: listener registry and this session's recent action windows
+
+
+def _state_dir(root: Path) -> Path:
+    path = root / "listen"
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return path
+
+
+def _write_json(path: Path, payload: object) -> None:
+    temporary = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _registry_path(root: Path, session: str) -> Path:
+    return _state_dir(root) / f"{session}.json"
+
+
+def load_registry(root: Path, session: str) -> dict[str, dict]:
+    path = _registry_path(root, session)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    listeners = payload.get("listeners") if isinstance(payload, dict) else None
+    if not isinstance(listeners, dict):
+        return {}
+    return {name: entry for name, entry in listeners.items() if isinstance(entry, dict)}
+
+
+def save_registry(root: Path, session: str, listeners: dict[str, dict]) -> None:
+    path = _registry_path(root, session)
+    if not listeners:
+        path.unlink(missing_ok=True)
+        return
+    _write_json(path, {"version": 1, "listeners": listeners})
+
+
+def _actions_path(root: Path, session: str) -> Path:
+    return _state_dir(root) / f"{session}.actions.json"
+
+
+def record_action(root: Path, session: str, started: float, ended: float, silent: bool = False) -> None:
+    """Remember when this session acted, so `next` can skip the echo of its own actions."""
+    if not any(entry.get("state") == "active" for entry in load_registry(root, session).values()):
+        return
+    path = _actions_path(root, session)
+    windows = load_actions(root, session)
+    windows.append([int(started * 1000), int(ended * 1000), *([1] if silent else [])])
+    _write_json(path, windows[-ACTION_WINDOWS:])
+
+
+def load_actions(root: Path, session: str) -> list[list[int]]:
+    try:
+        payload = json.loads(_actions_path(root, session).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(payload, list):
+        return []
+    return [
+        [int(value) for value in item]
+        for item in payload
+        if isinstance(item, list) and len(item) in (2, 3) and all(isinstance(v, (int, float)) for v in item)
+    ]
+
+
+def windows_on_page(windows: list[list[int]], hands: object) -> list[list[int]]:
+    """Keep the actions that touched this page, from the moment they touched it.
+
+    `hands` holds the times of input events the page saw. Without it, an action in
+    another tab, or the second a command needs to start, would hide real changes.
+    """
+    if not isinstance(hands, list):
+        return windows
+    touched = []
+    for window in windows:
+        start, end = window[0], window[1]
+        inside = [at for at in hands if start - 50 <= at <= end + 50]
+        if len(window) > 2:
+            touched.append([start, end])
+        elif inside:
+            touched.append([int(min(inside)), end])
+    return touched
+
+
+def is_self(at_ms: float, windows: list[list[int]], grace_ms: int = SELF_GRACE_MS) -> bool:
+    return any(window[0] - 50 <= at_ms <= window[1] + grace_ms for window in windows)
+
+
+# --------------------------------------------------------------------------
+# In-page code. INSTALL runs inside the page; the *_code() helpers return
+# `pw run-code` functions that run in the Playwright process.
+
+INSTALL_JS = r"""
+([root, cfg]) => {
+  try {
+    const state = window.__pwListen || (window.__pwListen = { version: 1, listeners: {} });
+    const previous = state.listeners[cfg.name];
+    if (previous) {
+      try { if (typeof previous.dispose === 'function') previous.dispose(); else previous.observer.disconnect(); }
+      catch (_) {}
+    }
+    const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META']);
+    const norm = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+    const words = value => new Set((norm(value).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).slice(0, 40));
+    if (!state.hands) {
+      // When this page was touched, and the last things typed into it. Both stay in the page.
+      state.hands = [];
+      state.said = [];
+      const note = event => {
+        const at = Date.now();
+        if (at - (state.hands[state.hands.length - 1] || 0) > 20) state.hands.push(at);
+        if (state.hands.length > 500) state.hands.shift();
+        if (event.type !== 'input') return;
+        const field = event.composedPath ? event.composedPath()[0] : event.target;
+        if (!field || ['password', 'file', 'checkbox', 'radio'].includes(field.type)) return;
+        const typed = words(typeof field.value === 'string' ? field.value : field.isContentEditable ? field.innerText : '');
+        if (typed.size) state.said.push({ at, words: typed, sentAt: 0 });
+        if (state.said.length > 50) state.said.shift();
+      };
+      for (const type of ['pointerdown', 'pointerup', 'mousemove', 'mousedown', 'click', 'keydown', 'keyup', 'input',
+        'change', 'wheel', 'drop', 'hashchange', 'popstate']) window.addEventListener(type, note, { capture: true, passive: true });
+    }
+    const clip = value => value.length > cfg.maxText ? value.slice(0, cfg.maxText - 1) + '…' : value;
+    const textOf = (node, live) => clip(norm(live && typeof node.innerText === 'string' ? node.innerText : node.textContent));
+    const describe = el => {
+      const out = { tag: el.tagName ? el.tagName.toLowerCase() : '#node' };
+      const role = el.getAttribute && el.getAttribute('role');
+      if (role) out.role = role;
+      const label = el.getAttribute && el.getAttribute('aria-label');
+      if (label) out.label = clip(norm(label));
+      return out;
+    };
+    // Only plain CSS can be re-resolved inside the page; refs and Playwright-only
+    // selectors stay bound to the element they first matched.
+    let selector = null;
+    if (cfg.target && !cfg.ref) {
+      try { document.querySelectorAll(cfg.target); selector = cfg.target; } catch (_) {}
+    }
+    const resolve = () => {
+      if (!cfg.target) return document.body || document.documentElement;
+      if (!selector) return null;
+      const found = document.querySelectorAll(selector);
+      return found.length === 1 ? found[0] : null;
+    };
+    const target = root || resolve();
+    if (!target) return { error: 'target not found' };
+    let matcher = null;
+    if (cfg.match) {
+      const literal = /^\/([\s\S]+)\/([imsuy]*)$/.exec(cfg.match);
+      if (literal) {
+        let re;
+        try { re = new RegExp(literal[1], literal[2]); }
+        catch (error) { return { error: `invalid --match regex: ${error.message}` }; }
+        matcher = text => re.test(text);
+      } else {
+        const needle = cfg.match.toLowerCase();
+        matcher = text => text.toLowerCase().includes(needle);
+      }
+    }
+    const on = new Set(cfg.on);
+    const options = { subtree: true, childList: on.has('added') || on.has('removed') || on.has('text') };
+    if (on.has('text')) { options.characterData = true; options.characterDataOldValue = true; }
+    if (on.has('attr')) {
+      options.attributes = true;
+      options.attributeOldValue = true;
+      if (cfg.attributes) options.attributeFilter = cfg.attributes;
+    }
+    // --key: items are identified by an attribute, so a row the page removes and adds
+    // back (virtualised lists, re-renders) is recognised instead of reported again.
+    const keyAttr = cfg.key || null;
+    const keySel = keyAttr
+      ? `[${window.CSS && CSS.escape ? CSS.escape(keyAttr) : keyAttr.replace(/[^A-Za-z0-9_-]/g, c => '\\' + c)}]`
+      : null;
+    if (keyAttr) {
+      // A recycled row gets a new id without being added again.
+      options.attributes = true;
+      if (!on.has('attr')) options.attributeFilter = [keyAttr];
+      else if (options.attributeFilter && !options.attributeFilter.includes(keyAttr)) {
+        options.attributeFilter = [...options.attributeFilter, keyAttr];
+      }
+    }
+    const reportAttr = name => on.has('attr') && (!cfg.attributes || cfg.attributes.includes(name));
+    const listener = {
+      name: cfg.name, instance: cfg.instance, config: cfg, queue: [], seq: 0, dropped: 0,
+      lastAt: 0, startedAt: Date.now(), target: describe(target), node: target,
+      reattached: 0, detachedAt: 0, dead: false, observer: null, timer: null,
+      nodes: new Map(), refresh: el => textOf(el, true)
+    };
+    // In a chat, someone may write while the agent is answering. The item with the words
+    // the agent typed is its own. Once that one is found, others from that moment are not.
+    listener.judge = items => {
+      const news = items.filter(item => item.kind === 'added' && item.key != null);
+      const typed = item => state.said.filter(said => said.at <= item.at + 50).pop();
+      const own = new Set();
+      for (const item of news) {
+        const said = typed(item);
+        if (!said) continue;
+        const shown = words(item.text);
+        if ([...said.words].filter(word => shown.has(word)).length < said.words.size * 0.6) continue;
+        if (!said.sentAt) said.sentAt = item.at;
+        own.add(item);
+      }
+      return items.map(item => {
+        const said = news.includes(item) && !own.has(item) && typed(item);
+        return said && said.sentAt && item.at < said.sentAt + 10000 ? Object.assign({}, item, { others: true }) : item;
+      });
+    };
+    const lastText = new WeakMap();
+    let shadowRoots = new WeakSet();
+    let shadowCount = 0;
+    const push = item => {
+      const subject = item.kind === 'attr' ? (item.after == null ? '' : item.after) : item.text;
+      if (matcher && !matcher(subject)) return null;
+      item.seq = ++listener.seq;
+      item.at = Date.now();
+      listener.queue.push(item);
+      listener.lastAt = item.at;
+      if (listener.queue.length > cfg.maxQueue) {
+        const gone = listener.queue.shift();
+        listener.nodes.delete(gone.seq);
+        listener.dropped += 1;
+      }
+      return item;
+    };
+    const seen = new Set();
+    const remember = value => {
+      seen.add(value);
+      if (seen.size > cfg.maxKeys) seen.delete(seen.values().next().value);
+    };
+    // Keyed elements in a subtree, in document order, then those inside open shadow roots.
+    const keyedIn = start => {
+      const out = [];
+      if (!keySel || !start || !start.querySelectorAll) return out;
+      if (start.nodeType === 1 && start.hasAttribute(keyAttr)) out.push(start);
+      out.push(...start.querySelectorAll(keySel));
+      if (cfg.shadow && shadowCount) {
+        const stack = [start];
+        let budget = 20000;
+        while (stack.length && budget-- > 0) {
+          const node = stack.pop();
+          if (node.shadowRoot) { out.push(...node.shadowRoot.querySelectorAll(keySel)); stack.push(node.shadowRoot); }
+          const children = node.children;
+          if (children) for (let i = 0; i < children.length; i++) stack.push(children[i]);
+        }
+      }
+      return out;
+    };
+    // Rows already on the page, or inside a replacement container, are not news.
+    const seed = node => { for (const el of keyedIn(node)) remember(el.getAttribute(keyAttr)); };
+    // Walk up through shadow roots to their hosts.
+    const parentOf = node => node.parentNode || node.host || null;
+    const within = (node, set) => {
+      for (let parent = parentOf(node); parent; parent = parentOf(parent)) if (set.has(parent)) return true;
+      return false;
+    };
+    const watchShadows = start => {
+      if (!cfg.shadow) return;
+      const stack = [start];
+      let budget = 20000;
+      while (stack.length && budget-- > 0) {
+        const node = stack.pop();
+        const shadow = node.shadowRoot;
+        if (shadow && !shadowRoots.has(shadow)) {
+          shadowRoots.add(shadow);
+          shadowCount += 1;
+          listener.observer.observe(shadow, options);
+          stack.push(shadow);
+        }
+        const children = node.children;
+        if (children) for (let i = 0; i < children.length; i++) stack.push(children[i]);
+      }
+    };
+    const tally = items => {
+      const counts = new Map();
+      for (const item of items) counts.set(item.text, (counts.get(item.text) || 0) + 1);
+      return counts;
+    };
+    const take = (counts, text) => {
+      const left = counts.get(text) || 0;
+      if (left > 0) { counts.set(text, left - 1); return false; }
+      return true;
+    };
+    const onRecords = records => {
+      const added = new Set(), removed = new Set(), changed = new Map(), rekeyed = new Set();
+      const delta = (el, before, after) => {
+        if (!el || el.nodeType !== 1) return;
+        const entry = changed.get(el) || { before: '', after: '' };
+        entry.before += before; entry.after += after;
+        changed.set(el, entry);
+      };
+      for (const record of records) {
+        if (record.type === 'childList') {
+          for (const node of record.addedNodes) {
+            if (node.nodeType === 1) added.add(node);
+            else if (node.nodeType === 3) delta(record.target, '', node.data);
+          }
+          for (const node of record.removedNodes) {
+            if (node.nodeType === 1) removed.add(node);
+            else if (node.nodeType === 3) delta(record.target, node.data, '');
+          }
+        } else if (record.type === 'characterData') {
+          delta(record.target.parentElement, record.oldValue || '', record.target.data);
+        } else if (record.type === 'attributes') {
+          if (keyAttr && record.attributeName === keyAttr) rekeyed.add(record.target);
+          if (!reportAttr(record.attributeName)) continue;
+          const after = record.target.getAttribute(record.attributeName);
+          if (after === record.oldValue) continue;
+          push(Object.assign({
+            kind: 'attr', attr: record.attributeName,
+            before: record.oldValue == null ? null : clip(record.oldValue),
+            after: after == null ? null : clip(after),
+            text: textOf(record.target, true)
+          }, describe(record.target)));
+        }
+      }
+      for (const node of added) if (node.isConnected) watchShadows(node);
+      const keep = node => !SKIP.has(node.tagName);
+      const addedTop = [...added]
+        .filter(node => node.isConnected && !removed.has(node) && keep(node) && !within(node, added))
+        .map(node => ({ node, text: textOf(node, true) }))
+        .filter(item => item.text);
+      const removedTop = [...removed]
+        .filter(node => !added.has(node) && keep(node) && !within(node, removed))
+        .map(node => ({ node, text: textOf(node, false) }))
+        .filter(item => item.text);
+      // A remove and an add with the same text in one batch is a re-render, not news.
+      const addedCounts = tally(addedTop), removedCounts = tally(removedTop);
+      const cancelAdded = new Map(), cancelRemoved = new Map();
+      for (const [text, count] of addedCounts) {
+        if (removedCounts.has(text)) {
+          const both = Math.min(count, removedCounts.get(text));
+          cancelAdded.set(text, both); cancelRemoved.set(text, both);
+        }
+      }
+      if (on.has('added') && keyAttr) {
+        // Items are the outermost keyed elements; an id nested inside one (a quoted
+        // message, say) belongs to that item.
+        const outer = el => {
+          const up = el.parentElement && el.parentElement.closest(keySel);
+          return !up || !listener.node.contains(up);
+        };
+        const fresh = [];
+        const consider = el => {
+          const value = el.getAttribute(keyAttr);
+          if (value != null && outer(el) && !seen.has(value) && !fresh.some(item => item.value === value)) fresh.push({ el, value });
+        };
+        for (const node of added) if (node.isConnected && !within(node, added)) keyedIn(node).forEach(consider);
+        for (const el of rekeyed) if (el.isConnected) consider(el);
+        if (fresh.length) {
+          // --new-at: an unseen id above (or below) rows already seen is older history
+          // the page loaded, e.g. while someone scrolls; remember it without reporting.
+          let first = -1, last = -1, position = null;
+          if (cfg.newAt) {
+            const ordered = keyedIn(listener.node).filter(outer);
+            position = new Map(ordered.map((el, index) => [el, index]));
+            ordered.forEach((el, index) => {
+              if (!seen.has(el.getAttribute(keyAttr))) return;
+              if (first < 0) first = index;
+              last = index;
+            });
+          }
+          for (const { el, value } of fresh) {
+            remember(value);
+            const index = position ? position.get(el) : undefined;
+            if (index !== undefined && first >= 0 && (cfg.newAt === 'end' ? index < last : index > first)) continue;
+            const item = push(Object.assign({ kind: 'added', key: value, text: textOf(el, true) }, describe(el)));
+            if (item) listener.nodes.set(item.seq, el);
+          }
+        }
+      } else if (on.has('added')) {
+        for (const item of addedTop) if (take(cancelAdded, item.text)) push(Object.assign({ kind: 'added', text: item.text }, describe(item.node)));
+      }
+      if (on.has('removed')) {
+        for (const item of removedTop) if (take(cancelRemoved, item.text)) push(Object.assign({ kind: 'removed', text: item.text }, describe(item.node)));
+      }
+      if (on.has('text')) {
+        for (const [el, entry] of changed) {
+          if (!el.isConnected || !keep(el) || added.has(el) || within(el, added)) continue;
+          // A recycled row's new content belongs to the item it now shows, not an edit.
+          if (rekeyed.has(el) || within(el, rekeyed)) continue;
+          if (norm(entry.before) === norm(entry.after)) continue;
+          const text = textOf(el, true);
+          const before = lastText.get(el);
+          if (before === text) continue;
+          lastText.set(el, text);
+          const item = Object.assign({ kind: 'text', text }, describe(el));
+          if (before !== undefined) item.before = before;
+          const owner = keySel && el.closest ? el.closest(keySel) : null;
+          if (owner) item.key = owner.getAttribute(keyAttr);
+          push(item);
+        }
+      }
+    };
+    const attach = node => { listener.observer.observe(node, options); watchShadows(node); };
+    listener.dispose = () => {
+      try { listener.observer.disconnect(); } catch (_) {}
+      try { if (listener.guard) listener.guard.disconnect(); } catch (_) {}
+      if (listener.timer) clearInterval(listener.timer);
+      listener.timer = null;
+    };
+    // Apps often replace a whole container (switching chats, re-rendering a list).
+    // Follow the selector to the new element instead of watching a detached one.
+    listener.heal = () => {
+      if (listener.dead) return 'lost';
+      if (listener.node.isConnected) { listener.detachedAt = 0; return 'ok'; }
+      if (!listener.detachedAt) listener.detachedAt = Date.now();
+      const replacement = resolve();
+      if (!replacement) {
+        if (cfg.target && !selector) { listener.dead = true; listener.dispose(); return 'lost'; }
+        return 'waiting';
+      }
+      const pending = listener.observer.takeRecords();
+      if (pending.length) onRecords(pending);
+      listener.observer.disconnect();
+      shadowRoots = new WeakSet();
+      listener.node = replacement;
+      listener.target = describe(replacement);
+      attach(replacement);
+      seed(replacement);
+      listener.reattached += 1;
+      listener.detachedAt = 0;
+      return 'ok';
+    };
+    listener.observer = new MutationObserver(onRecords);
+    attach(target);
+    seed(target);
+    if (cfg.target) {
+      // Notice a replaced target at once, before the app adds new content to it.
+      // Content already inside a replacement (e.g. an opened conversation) is not news.
+      listener.guard = new MutationObserver(() => {
+        if (!listener.node.isConnected) { try { listener.heal(); } catch (_) {} }
+      });
+      listener.guard.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    listener.timer = setInterval(() => { try { listener.heal(); } catch (_) {} }, 1000);
+    state.listeners[cfg.name] = listener;
+    return {
+      replaced: Boolean(previous), target: listener.target, url: location.href,
+      follows: Boolean(selector) || !cfg.target, known: seen.size
+    };
+  } catch (error) {
+    return { error: String(error && error.message || error) };
+  }
+}
+"""
+
+PROBE_JS = r"""
+([names, cursors]) => {
+  const state = window.__pwListen;
+  if (!state || !state.listeners) return [];
+  return Object.values(state.listeners)
+    .filter(l => !names || names.includes(l.name))
+    .map(l => {
+      let health = 'ok';
+      try { if (typeof l.heal === 'function') health = l.heal(); } catch (_) {}
+      // Changes up to the adapter's cursor were delivered; only now drop them.
+      const cursor = cursors && cursors[l.name];
+      if (cursor && cursor.instance === l.instance) {
+        while (l.queue.length && l.queue[0].seq <= cursor.seq) {
+          const gone = l.queue.shift();
+          if (l.nodes) l.nodes.delete(gone.seq);
+        }
+      }
+      return {
+        name: l.name, instance: l.instance, pending: l.queue.length,
+        firstAt: l.queue.length ? l.queue[0].at : null, lastAt: l.lastAt, dropped: l.dropped,
+        debounceMs: l.config.debounceMs, target: l.target, on: l.config.on, match: l.config.match || null,
+        url: location.href, health, detachedMs: l.detachedAt ? Date.now() - l.detachedAt : 0,
+        reattached: l.reattached || 0
+      };
+    });
+}
+"""
+
+_SHARED_NODE_JS = r"""
+  const sleep = ms => typeof setTimeout === 'function'
+    ? new Promise(resolve => setTimeout(resolve, ms))
+    : page.waitForTimeout(ms);
+  const PROBE = __PROBE__;
+  const TRANSIENT = /Execution context was destroyed|navigat|has been closed|detached|Target closed/i;
+  const probe = async (names, cursors) => {
+    const found = [];
+    let unsure = false;
+    const pages = page.context().pages();
+    for (let tab = 0; tab < pages.length; tab++) {
+      const p = pages[tab];
+      if (p.isClosed()) continue;
+      try {
+        for (const item of await p.evaluate(PROBE, [names, cursors])) found.push(Object.assign(item, { tab, page: p }));
+      } catch (error) {
+        if (TRANSIENT.test(String(error && error.message || error))) unsure = true;
+      }
+    }
+    return { found, unsure };
+  };
+  const plain = ({ page: _page, ...rest }) => rest;
+  // Lets the cursor show that the agent is listening, and when it heard something.
+  const show = (found, detail) => Promise.all([...new Set(found.map(f => f.page))].map(p =>
+    p.evaluate(detail => { window.dispatchEvent(new CustomEvent('pw-cursor', { detail })); }, detail).catch(() => {})));
+""".replace("__PROBE__", PROBE_JS.strip())
+
+
+def _target_selector_js() -> str:
+    return "/^(?:f\\d+)?e\\d+$/.test(cfg.target) ? `aria-ref=${cfg.target}` : cfg.target"
+
+
+def install_code(config: dict[str, object]) -> str:
+    encoded = json.dumps(config, separators=(",", ":"))
+    return f"""async page => {{
+  const cfg = {encoded};
+  let handle = null;
+  if (cfg.target) {{
+    const locator = page.locator({_target_selector_js()});
+    const count = await locator.count();
+    if (count !== 1) return {{ status: 'error', error: count === 0
+      ? 'target not found; take a fresh snapshot and use its ref'
+      : `target is ambiguous (${{count}} matches); use a snapshot ref or a unique selector` }};
+    handle = await locator.elementHandle();
+    if ((await handle.ownerFrame()) !== page.mainFrame()) {{
+      return {{ status: 'error', error: 'listeners work in the main frame only; this target is inside an iframe' }};
+    }}
+  }}
+  const result = await page.evaluate({INSTALL_JS.strip()}, [handle, cfg]);
+  if (result.error) return {{ status: 'error', error: result.error }};
+  return Object.assign({{ status: 'listening', tab: page.context().pages().indexOf(page) }}, result);
+}}"""
+
+
+def poll_code(config: dict[str, object]) -> str:
+    encoded = json.dumps(config, separators=(",", ":"))
+    return f"""async page => {{
+  const cfg = {encoded};
+{_SHARED_NODE_JS}
+  const names = cfg.expect.map(e => e.name);
+  const cursors = Object.fromEntries(cfg.expect.map(e => [e.name, {{ instance: e.instance, seq: e.cursor || 0 }}]));
+  const expected = f => cfg.expect.some(e => e.name === f.name && e.instance === f.instance);
+  const deadline = Date.now() + cfg.roundMs;
+  const hardDeadline = deadline + cfg.debounceCapMs + 2000;
+  let shown = false;
+  for (;;) {{
+    if (Date.now() >= hardDeadline) return {{ status: 'idle' }};
+    const {{ found, unsure }} = await probe(names, cursors);
+    const live = found.filter(expected);
+    if (!shown) {{
+      shown = true;
+      await show(live, {{ phase: 'begin', kind: 'listen', ms: cfg.roundMs + 2500 }});
+    }}
+    const ready = live.filter(f => f.pending > 0).sort((a, b) => a.firstAt - b.firstAt);
+    if (ready.length) {{
+      const f = ready[0];
+      try {{
+        const capAt = Date.now() + f.debounceMs + cfg.debounceCapMs;
+        while (f.debounceMs > 0 && Date.now() < capAt) {{
+          const quiet = await f.page.evaluate(n => {{
+            const l = window.__pwListen && window.__pwListen.listeners[n];
+            return l ? Date.now() - l.lastAt : -1;
+          }}, f.name);
+          if (quiet < 0 || quiet >= f.debounceMs) break;
+          await sleep(Math.min(f.debounceMs - quiet, cfg.pollMs) + 5);
+        }}
+        // Peek only. The adapter advances its cursor after printing, so a killed
+        // `next` (or this round outliving it) never loses a change.
+        const batch = await f.page.evaluate(([n, max]) => {{
+          const l = window.__pwListen && window.__pwListen.listeners[n];
+          if (!l) return null;
+          // Keyed items are read again now: a page may fill a row in after adding it.
+          const items = l.queue.slice(0, max).map(item => {{
+            const node = l.nodes && l.nodes.get(item.seq);
+            if (!node || !node.isConnected || typeof l.refresh !== 'function') return item;
+            const text = l.refresh(node);
+            return text ? Object.assign({{}}, item, {{ text }}) : item;
+          }});
+          return {{
+            items: typeof l.judge === 'function' ? l.judge(items) : items,
+            hands: (window.__pwListen.hands || null), pending: Math.max(0, l.queue.length - max),
+            dropped: l.dropped, reattached: l.reattached || 0, instance: l.instance
+          }};
+        }}, [f.name, cfg.maxItems]);
+        if (batch) {{
+          await show([f], {{ phase: 'finish', kind: 'listen' }});
+          const otherPending = live.filter(o => o !== f).reduce((sum, o) => sum + o.pending, 0);
+          return Object.assign({{ status: 'items', listener: f.name, tab: f.tab, url: f.page.url(), otherPending }}, batch);
+        }}
+      }} catch (error) {{
+        if (!TRANSIENT.test(String(error && error.message || error))) throw error;
+      }}
+      continue;
+    }}
+    // Queued changes are delivered first; only then is a listener reported lost.
+    const lost = [];
+    for (const e of cfg.expect) {{
+      const f = live.find(item => item.name === e.name);
+      if (!f) {{ if (!unsure) lost.push({{ name: e.name, reason: 'page_changed' }}); continue; }}
+      if (f.health === 'lost' || (f.health === 'waiting' && f.detachedMs >= cfg.targetGraceMs)) {{
+        lost.push({{ name: e.name, reason: 'target_removed' }});
+      }}
+    }}
+    if (lost.length) return {{ status: 'lost', lost }};
+    if (Date.now() >= deadline) return {{ status: 'idle' }};
+    await sleep(cfg.pollMs);
+  }}
+}}"""
+
+
+def list_code(cursors: dict[str, dict] | None = None) -> str:
+    encoded = json.dumps(cursors or {})
+    return f"""async page => {{
+  const cursors = {encoded};
+{_SHARED_NODE_JS}
+  const {{ found, unsure }} = await probe(null, cursors);
+  return {{ status: 'ok', unsure, current: page.context().pages().indexOf(page), listeners: found.map(plain) }};
+}}"""
+
+
+def stop_code(names: list[str] | None) -> str:
+    encoded = json.dumps(names)
+    return f"""async page => {{
+  const names = {encoded};
+  const stopped = [];
+  for (const p of page.context().pages()) {{
+    if (p.isClosed()) continue;
+    try {{
+      stopped.push(...await p.evaluate(names => {{
+        const state = window.__pwListen;
+        if (!state || !state.listeners) return [];
+        const removed = [];
+        for (const name of Object.keys(state.listeners)) {{
+          if (names && !names.includes(name)) continue;
+          const l = state.listeners[name];
+          try {{ if (typeof l.dispose === 'function') l.dispose(); else l.observer.disconnect(); }} catch (_) {{}}
+          delete state.listeners[name];
+          removed.push(name);
+        }}
+        return removed;
+      }}, names));
+    }} catch (_) {{}}
+  }}
+  return {{ status: 'stopped', stopped }};
+}}"""
+
+
+# --------------------------------------------------------------------------
+# Running
+
+
+def _iso(ms: float | None) -> str | None:
+    if ms is None:
+        return None
+    moment = dt.datetime.fromtimestamp(ms / 1000, tz=dt.timezone.utc)
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _emit(payload: dict[str, object]) -> None:
+    print(json.dumps(payload, ensure_ascii=False), flush=True)
+
+
+def parse_reply(stdout: str) -> dict:
+    """Read run-code's JSON result, tolerating notices printed before it."""
+    text = stdout.strip()
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        payload = None
+        for line in reversed(text.splitlines()):
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    payload = json.loads(line)
+                    break
+                except json.JSONDecodeError:
+                    continue
+    if not isinstance(payload, dict):
+        raise ValueError("run-code did not return a JSON object")
+    return payload
+
+
+def _call(bridge: Bridge, code: str) -> dict:
+    result = bridge.run_code(code)
+    stdout = getattr(result, "stdout", "") or ""
+    stderr = (getattr(result, "stderr", "") or "").strip()
+    if getattr(result, "returncode", 1) != 0:
+        raise ListenError(bridge.redact(stderr or stdout.strip() or "Playwright run-code failed."))
+    try:
+        return parse_reply(stdout)
+    except ValueError as exc:
+        lines = stdout.strip().splitlines()
+        first = bridge.redact(lines[0] if lines else stderr or "no output")
+        raise ListenError(f"Unexpected run-code output: {first[:200]}") from exc
+
+
+def _require_open(bridge: Bridge) -> None:
+    if not bridge.is_open():
+        raise ListenError(
+            f"Browser session {bridge.session!r} is not open. Open the page with `pw open <url>` first."
+        )
+
+
+def _start(options: argparse.Namespace, bridge: Bridge) -> int:
+    if options.attributes and "attr" not in options.on:
+        raise ListenError("--attributes only applies with --on attr (or --on any).")
+    if options.new_at and not options.key:
+        raise ListenError("--new-at only applies with --key.")
+    on = list(options.on)
+    if options.key:
+        if "added" not in on:
+            raise ListenError("--key reports new items, so --on must include added.")
+        # A list that recycles rows removes ones that still exist, so removals are not news.
+        on = [kind for kind in on if kind != "removed"]
+    _require_open(bridge)
+    config = {
+        "name": options.name,
+        "instance": uuid.uuid4().hex[:12],
+        "target": options.target,
+        "ref": bool(options.target and REF_RE.fullmatch(options.target)),
+        "on": on,
+        "match": options.match,
+        "attributes": options.attributes,
+        "debounceMs": int(options.debounce * 1000),
+        "maxQueue": MAX_QUEUE,
+        "maxText": MAX_TEXT,
+        "shadow": True,
+        "key": options.key,
+        "newAt": options.new_at,
+        "maxKeys": MAX_KEYS,
+    }
+    with bridge.lock():
+        reply = _call(bridge, install_code(config))
+        if reply.get("status") != "listening":
+            raise ListenError(str(reply.get("error") or "Listener could not be started."))
+        registry = load_registry(bridge.root, bridge.session)
+        registry[options.name] = {
+            "instance": config["instance"],
+            "target": options.target,
+            "on": on,
+            "match": options.match,
+            "key": options.key,
+            "new_at": options.new_at,
+            "debounce_ms": config["debounceMs"],
+            "started_at": _iso(time.time() * 1000),
+            "url": reply.get("url"),
+            "follows": bool(reply.get("follows")),
+            "state": "active",
+            "cursor": 0,
+            "dropped_seen": 0,
+        }
+        save_registry(bridge.root, bridge.session, registry)
+    started: dict[str, object] = {
+        "status": "listening",
+        "listener": options.name,
+        "target": options.target or "page",
+        "element": reply.get("target"),
+        "follows_replacement": bool(reply.get("follows")),
+        "on": on,
+        "match": options.match,
+        "debounce_ms": config["debounceMs"],
+        "url": reply.get("url"),
+        "tab": reply.get("tab"),
+        "replaced": bool(reply.get("replaced")),
+    }
+    if options.key:
+        # `known` lets the agent check the attribute exists: 0 on a full list means a wrong --key.
+        started.update(key=options.key, new_at=options.new_at, known=int(reply.get("known") or 0))
+    _emit(started)
+    return EXIT_EVENT
+
+
+def _item(raw: dict) -> dict:
+    item = {key: raw[key] for key in ITEM_FIELDS if key in raw}
+    item["at"] = _iso(raw.get("at"))
+    return item
+
+
+def build_event(reply: dict, items: list[dict], skipped_self: int) -> dict:
+    first = items[0]
+    event: dict[str, object] = {
+        "status": "event",
+        "listener": reply.get("listener"),
+        "kind": first.get("kind"),
+        "text": first.get("text", ""),
+    }
+    for field in ("key", "tag", "role", "label", "attr", "before", "after"):
+        if field in first:
+            event[field] = first[field]
+    event.update({
+        "count": len(items),
+        "seq": items[-1].get("seq"),
+        "at": _iso(first.get("at")),
+        "url": reply.get("url"),
+        "tab": reply.get("tab"),
+        "pending": int(reply.get("pending") or 0) + int(reply.get("otherPending") or 0),
+        "dropped": int(reply.get("dropped") or 0),
+        "skipped_self": skipped_self,
+    })
+    if reply.get("reattached"):
+        event["reattached"] = int(reply["reattached"])
+    if len(items) > 1:
+        event["items"] = [_item(raw) for raw in items]
+    return event
+
+
+def lost_event(entries: list[dict[str, str]]) -> dict[str, object]:
+    first = entries[0]
+    reason = first.get("reason", "page_changed")
+    payload: dict[str, object] = {
+        "status": "lost",
+        "listener": first.get("name"),
+        "reason": reason,
+        "hint": LOST_HINTS.get(reason, LOST_HINTS["page_changed"]),
+    }
+    if len(entries) > 1:
+        payload["lost"] = [{"listener": e.get("name"), "reason": e.get("reason")} for e in entries]
+    return payload
+
+
+def _expectations(registry: dict[str, dict], name: str | None) -> list[dict[str, str]]:
+    entries = {key: value for key, value in registry.items() if value.get("state") == "active"}
+    if name is not None:
+        entries = {name: entries[name]} if name in entries else {}
+    return [{"name": key, "instance": value.get("instance", ""), "cursor": int(value.get("cursor") or 0)}
+            for key, value in entries.items()]
+
+
+def _cursors(registry: dict[str, dict]) -> dict[str, dict]:
+    return {name: {"instance": entry.get("instance", ""), "seq": int(entry.get("cursor") or 0)}
+            for name, entry in registry.items()}
+
+
+def consume(reply: dict, entry: dict, windows: list[list[int]] | None) -> tuple[list[dict], int, int, int, int]:
+    """Split a peeked batch: (deliverable, skipped_self, new_cursor, dropped_total, dropped_new)."""
+    cursor = int(entry.get("cursor") or 0)
+    items = [item for item in reply.get("items", [])
+             if isinstance(item, dict) and int(item.get("seq") or 0) > cursor]
+    new_cursor = max([cursor, *(int(item.get("seq") or 0) for item in items)])
+    if windows is None:
+        kept = items
+    else:
+        windows = windows_on_page(windows, reply.get("hands"))
+        kept = [item for item in items
+                if item.get("others") or not is_self(float(item.get("at") or 0), windows)]
+    dropped_total = int(reply.get("dropped") or 0)
+    dropped_new = max(0, dropped_total - int(entry.get("dropped_seen") or 0))
+    return kept, len(items) - len(kept), new_cursor, dropped_total, dropped_new
+
+
+def _next(options: argparse.Namespace, bridge: Bridge) -> int:
+    registry = load_registry(bridge.root, bridge.session)
+    if options.name is not None:
+        entry = registry.get(options.name)
+        if entry is None:
+            names = ", ".join(sorted(registry)) or "none"
+            raise ListenError(f"No listener named {options.name!r} (listeners: {names}). "
+                              "Start one with `pw listen start [target] --name NAME`.")
+        if entry.get("state") != "active":
+            reason = entry.get("lost_reason", "page_changed")
+            raise ListenError(f"Listener {options.name!r} was lost ({reason}). "
+                              "Start it again with `pw listen start`.")
+    elif not _expectations(registry, None):
+        raise ListenError("No active listeners. Start one with `pw listen start [target] --name NAME`.")
+    _require_open(bridge)
+
+    started = time.monotonic()
+    deadline = None if options.timeout is None else started + options.timeout
+    skipped_self = 0
+    failures = 0
+    rounds = 0
+    while True:
+        # Checked first so every path back to the top honours --timeout.
+        if rounds and deadline is not None and time.monotonic() >= deadline:
+            _emit({
+                "status": "timeout",
+                "listener": options.name,
+                "waited_s": round(time.monotonic() - started, 1),
+                "skipped_self": skipped_self,
+            })
+            return EXIT_TIMEOUT
+        rounds += 1
+        now = time.monotonic()
+        round_seconds = ROUND_SECONDS if deadline is None else max(0.2, min(ROUND_SECONDS, deadline - now))
+        failure: ListenError | None = None
+        reply: dict | None = None
+        with bridge.lock():
+            registry = load_registry(bridge.root, bridge.session)
+            expect = _expectations(registry, options.name)
+            if not expect:
+                if not bridge.is_open():
+                    raise ListenError(f"Browser session {bridge.session!r} closed while waiting.")
+                _emit(lost_event([{"name": options.name, "reason": "stopped"}]))
+                return EXIT_LOST
+            try:
+                reply = _call(bridge, poll_code({
+                    "expect": expect,
+                    "roundMs": int(round_seconds * 1000),
+                    "pollMs": POLL_MS,
+                    "debounceCapMs": DEBOUNCE_CAP_MS,
+                    "targetGraceMs": TARGET_GRACE_MS,
+                    "maxItems": MAX_ITEMS,
+                }))
+            except ListenError as exc:
+                failure = exc
+            if reply is not None and reply.get("status") == "lost":
+                lost = [item for item in reply.get("lost", [])
+                        if isinstance(item, dict) and item.get("name") in registry]
+                for item in lost:
+                    registry[item["name"]].update(state="lost", lost_reason=item.get("reason", "page_changed"))
+                save_registry(bridge.root, bridge.session, registry)
+                if lost:
+                    _emit(lost_event(lost))
+                    return EXIT_LOST
+                continue
+            if reply is not None and reply.get("status") == "items":
+                entry = registry.get(str(reply.get("listener")))
+                if entry is None or entry.get("instance") != reply.get("instance"):
+                    continue  # Replaced or stopped meanwhile; look again.
+                windows = None if options.include_self else load_actions(bridge.root, bridge.session)
+                kept, skipped, new_cursor, dropped_total, dropped_new = consume(reply, entry, windows)
+                skipped_self += skipped
+                if kept:
+                    _emit(build_event(dict(reply, dropped=dropped_new), kept, skipped_self))
+                # Recorded only after printing: a kill before this line repeats the
+                # batch on the next call instead of losing it.
+                entry.update(cursor=new_cursor, dropped_seen=dropped_total)
+                save_registry(bridge.root, bridge.session, registry)
+                if kept:
+                    return EXIT_EVENT
+                continue
+        if failure is not None:
+            # One failed round during a long wait is survivable; a closed browser is not.
+            if not bridge.is_open():
+                raise ListenError(f"Browser session {bridge.session!r} closed while waiting.")
+            failures += 1
+            if failures >= RUN_CODE_ATTEMPTS:
+                raise failure
+            time.sleep(RETRY_SECONDS)
+            continue
+        failures = 0
+        time.sleep(ROUND_GAP_SECONDS)
+
+
+def _list(bridge: Bridge) -> int:
+    _require_open(bridge)
+    with bridge.lock():
+        registry = load_registry(bridge.root, bridge.session)
+        reply = _call(bridge, list_code(_cursors(registry)))
+        live = {item.get("name"): item for item in reply.get("listeners", [])
+                if item.get("name") in registry
+                and item.get("instance") == registry[item.get("name")].get("instance")}
+        rows = []
+        changed = False
+        for name, entry in sorted(registry.items()):
+            item = live.get(name)
+            if entry.get("state") == "active" and not reply.get("unsure"):
+                if item is None:
+                    entry.update(state="lost", lost_reason="page_changed")
+                    changed = True
+                elif item.get("health") == "lost":
+                    entry.update(state="lost", lost_reason="target_removed")
+                    changed = True
+            row = {
+                "listener": name,
+                "state": entry.get("state"),
+                "target": entry.get("target") or "page",
+                "on": entry.get("on"),
+                "match": entry.get("match"),
+                "debounce_ms": entry.get("debounce_ms"),
+                "started_at": entry.get("started_at"),
+            }
+            if entry.get("key"):
+                row.update(key=entry["key"], new_at=entry.get("new_at"))
+            if entry.get("lost_reason"):
+                row["lost_reason"] = entry["lost_reason"]
+            if item is not None:
+                dropped = max(0, int(item.get("dropped") or 0) - int(entry.get("dropped_seen") or 0))
+                row.update({"url": item.get("url"), "tab": item.get("tab"), "health": item.get("health"),
+                            "pending": item.get("pending"), "dropped": dropped,
+                            "reattached": item.get("reattached", 0)})
+            else:
+                row["url"] = entry.get("url")
+            rows.append(row)
+        if changed:
+            save_registry(bridge.root, bridge.session, registry)
+    _emit({"status": "ok", "listeners": rows})
+    return EXIT_EVENT
+
+
+def live_listeners(bridge: Bridge, any_tab: bool) -> list[str]:
+    """Names of the listeners that work right now, in the current tab or in any. Call it under the session lock."""
+    registry = load_registry(bridge.root, bridge.session)
+    if not _expectations(registry, None):
+        return []
+    try:
+        reply = _call(bridge, list_code())
+    except ListenError:
+        return []
+    return sorted(item["name"] for item in reply.get("listeners", [])
+                  if item.get("instance") == registry.get(item.get("name"), {}).get("instance")
+                  and item.get("health") != "lost" and (any_tab or item.get("tab") == reply.get("current")))
+
+
+def forget(root: Path, session: str) -> None:
+    """The browser is closed: its listeners are gone."""
+    _registry_path(root, session).unlink(missing_ok=True)
+    _actions_path(root, session).unlink(missing_ok=True)
+
+
+def _stop(options: argparse.Namespace, bridge: Bridge) -> int:
+    if bool(options.name) == bool(options.all):
+        raise ListenError("Use `pw listen stop NAME` or `pw listen stop --all`.")
+    names = None if options.all else [options.name]
+    _require_open(bridge)
+    with bridge.lock():
+        registry = load_registry(bridge.root, bridge.session)
+        if names and names[0] not in registry:
+            raise ListenError(f"No listener named {names[0]!r}.")
+        reply = _call(bridge, stop_code(names))
+        removed = sorted(registry) if names is None else names
+        for name in removed:
+            registry.pop(name, None)
+        save_registry(bridge.root, bridge.session, registry)
+        if not registry:
+            _actions_path(bridge.root, bridge.session).unlink(missing_ok=True)
+    _emit({"status": "stopped", "listeners": removed,
+           "removed_from_page": sorted(set(reply.get("stopped", [])))})
+    return EXIT_EVENT
+
+
+def main(args: list[str], bridge: Bridge) -> int:
+    options = parser().parse_args([arg for arg in args if arg != "--json"])
+    try:
+        if options.action == "start":
+            return _start(options, bridge)
+        if options.action == "next":
+            return _next(options, bridge)
+        if options.action == "list":
+            return _list(bridge)
+        return _stop(options, bridge)
+    except ListenError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_ERROR

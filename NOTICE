@@ -1,0 +1,37 @@
+browser-sense
+Copyright 2026 Aryaveer (https://github.com/Veer376)
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This project began as a modified copy of the "playwright" skill in the
+openai/skills repository:
+
+- Repository: https://github.com/openai/skills
+- Path: skills/.curated/playwright
+- Licensed under the Apache License, Version 2.0.
+
+That skill carries this notice:
+
+    This skill includes material derived from the Microsoft playwright-cli repository.
+
+    Source:
+    - Repository: microsoft/playwright-cli
+    - Path: skills/playwright-cli/SKILL.md
+
+    Copyright (c) Microsoft Corporation.
+
+    Licensed under the Apache License, Version 2.0.
+
+    Modifications:
+    - Adapted for the Codex skill collection.
+    - Added a wrapper script and local reference guides.
+
+Since then the wrapper script was replaced by a new command (skills/browser-sense/
+scripts/pw.py), the guides were rewritten, and setup, listening, contact sheets,
+separate sessions, diagnostics and the cursor were added.
+
+Playwright CLI itself is not part of this repository. `pw setup` downloads it from
+npm (@playwright/cli, Copyright (c) Microsoft Corporation, Apache License 2.0).
+
+browser-sense is an independent project. It is not affiliated with or endorsed by
+Microsoft, Google, OpenAI or Anthropic. Playwright is a trademark of Microsoft.

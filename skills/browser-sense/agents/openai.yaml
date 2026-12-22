@@ -1,0 +1,6 @@
+interface:
+  display_name: "browser-sense"
+  short_description: "A browser your agent can act in, watch and listen to"
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.png"
+  default_prompt: "Use $browser-sense to open my site on a phone-sized screen and tell me what looks wrong."

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Say hello to your agent</title>
+<meta name="description" content="The page your agent opens after setting up browser-sense. Write something: it hears you and answers.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;700&family=Onest:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../site.css">
+<style>
+  html, body { height: 100%; }
+  .sky { min-height: 100%; display: grid; grid-template-rows: auto 1fr auto; }
+  main { width: min(620px, 100% - 40px); margin-inline: auto; display: grid; align-content: center; gap: 26px; padding-block: 12px 28px; }
+  main > sense-cursor { width: clamp(96px, 16vw, 140px); aspect-ratio: 1; justify-self: center; --rim: 3.8px; }
+  h1 { font-size: clamp(32px, 5.6vw, 50px); text-align: center; }
+  .lead { text-align: center; max-width: 34em; margin-inline: auto; }
+  .theirs { background: transparent; color: inherit; border: 1.5px dashed currentColor; }
+  .theirs input::placeholder { color: inherit; opacity: 0.72; }
+  label { font-size: 15px; font-weight: 500; }
+  .field { display: grid; gap: 6px; }
+  .after { text-align: center; }
+  footer { padding: 0 20px 24px; text-align: center; font-size: 15px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="sky" id="sky" data-state="night">
+  <div class="top wrap"><a class="name" href="../"><sense-cursor></sense-cursor>browser-sense</a></div>
+  <main>
+    <sense-cursor id="mark" data-pw-state="listen"></sense-cursor>
+
+    <div id="waiting" class="field">
+      <h1>This page is for your agent</h1>
+      <p class="lead">Give Claude Code or Codex the <a href="../#setup">setup prompt</a>. It opens this page by itself and waits here for you.</p>
+    </div>
+
+    <div id="ready" class="field" hidden>
+      <h1 id="title">Your agent is listening</h1>
+      <p class="lead" id="lead">It is not checking this page. It waits until you write something.</p>
+    </div>
+
+    <ul class="thread" id="thread" aria-label="Conversation" aria-live="polite"></ul>
+
+    <form class="field" id="you">
+      <label for="human">You</label>
+      <span class="say"><input id="human" name="human" autocomplete="off" maxlength="240" placeholder="Write something to your agent"><button>Send</button></span>
+    </form>
+
+    <form class="field" id="it" hidden>
+      <label for="agent">Your agent types here</label>
+      <span class="say theirs"><input id="agent" name="agent" autocomplete="off" maxlength="400" placeholder="Waiting"></span>
+    </form>
+
+    <p class="after" id="after" hidden></p>
+  </main>
+  <footer>Everything you write stays in this browser window and with your own agent.</footer>
+</div>
+<script src="../cursor.js"></script>
+<script>
+{
+  const el = id => document.getElementById(id);
+  const sky = el('sky');
+  let night;
+  // Night until something happens. Then it is day.
+  const hear = () => {
+    const area = sky.getBoundingClientRect();
+    const box = el('mark').getBoundingClientRect();
+    sky.style.setProperty('--from-x', `${box.left - area.left}px`);
+    sky.style.setProperty('--from-y', `${box.top - area.top}px`);
+    sky.dataset.state = 'day';
+    el('mark').play('heard');
+    clearTimeout(night);
+    night = setTimeout(() => { sky.dataset.state = 'night'; }, 45000);
+  };
+  let count = 0;
+  let asked = 0;
+
+  // The skill marks pages it opened, so this page knows when an agent is here.
+  const arrived = () => {
+    if (!document.documentElement.hasAttribute('data-pw-browser-automation')) return false;
+    el('waiting').hidden = true;
+    el('ready').hidden = false;
+    el('it').hidden = false;
+    el('human').focus();
+    return true;
+  };
+  if (!arrived()) {
+    const door = new MutationObserver(() => { if (arrived()) door.disconnect(); });
+    door.observe(document.documentElement, { attributes: true });
+  }
+
+  const add = (text, who) => {
+    const line = document.createElement('li');
+    line.className = who;
+    line.dataset.id = `${who}-${++count}`;
+    line.textContent = text;
+    el('thread').append(line);
+    hear();
+  };
+
+  el('you').addEventListener('submit', event => {
+    event.preventDefault();
+    const text = el('human').value.trim();
+    if (!text) return void el('mark').play('error', 900);
+    el('human').value = '';
+    asked = asked || performance.now();
+    add(text, 'you');
+  });
+
+  el('it').addEventListener('submit', event => {
+    event.preventDefault();
+    const text = el('agent').value.trim();
+    if (!text) return;
+    el('agent').value = '';
+    add(text, 'agent');
+    if (asked) {
+      const seconds = Math.max(1, Math.round((performance.now() - asked) / 1000));
+      asked = 0;
+      el('title').textContent = 'It heard you';
+      el('lead').textContent = `It woke up, read your message and answered in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
+      el('after').hidden = false;
+      el('after').innerHTML = 'Now ask it for something real. If you like it, <a href="https://github.com/Veer376/browser-sense" target="_blank" rel="noopener">a star helps other people find it</a>.';
+    }
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+:root {
+  color-scheme: light dark;
+  --night: #0f1013;
+  --day: #ffd95a;
+  --ink: light-dark(#111214, #f5f5f3);
+  --paper: light-dark(#ffffff, #0f1013);
+  --soft: light-dark(#5b5d63, #a6a8ae);
+  --field: light-dark(#f4f4f2, #191a1e);
+  --line: light-dark(#e2e2de, #2c2d32);
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.55 Onest, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1, h2 { font-weight: 600; letter-spacing: -0.035em; line-height: 1.04; text-wrap: balance; }
+h1 { font-size: clamp(38px, 5.4vw, 68px); }
+h2 { font-size: clamp(32px, 4.2vw, 52px); }
+a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+img, video { display: block; max-width: 100%; height: auto; }
+code { font-family: var(--mono); font-size: 0.86em; }
+:focus-visible { outline: 3px solid var(--day); outline-offset: 3px; border-radius: 6px; }
+
+.wrap { width: min(1180px, 100% - 2 * max(20px, 4vw)); margin-inline: auto; }
+.button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 52px;
+  padding: 0 24px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper);
+  font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.button:active { transform: translateY(1px); }
+
+/* Night until something happens. Then it is day. */
+.sky { position: relative; isolation: isolate; background: var(--night); color: #f7f7f5; overflow: clip; transition: color 0.3s 0.12s; }
+.sky::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: var(--day);
+  clip-path: circle(0 at var(--from-x, 70%) var(--from-y, 60%));
+  transition: clip-path 0.9s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.sky[data-state="day"] { color: #111214; }
+.sky[data-state="day"]::before { clip-path: circle(160% at var(--from-x, 70%) var(--from-y, 60%)); }
+.sky .button { background: #fff; color: #111214; transition: background 0.3s 0.12s, color 0.3s 0.12s; }
+.sky[data-state="day"] .button { background: #111214; color: #fff; }
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-block: 22px; font-weight: 600; }
+.top a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
+.top nav { display: flex; gap: 26px; font-weight: 500; }
+.name { gap: 10px; }
+.name sense-cursor { width: 24px; height: 24px; }
+@media (max-width: 420px) { .top { gap: 12px; font-size: 16px; } .top nav { gap: 16px; } }
+
+.thread { display: grid; gap: 8px; align-content: end; justify-items: end; }
+.thread li {
+  max-width: 100%; padding: 10px 18px; border-radius: 22px 22px 6px 22px; background: #fff; color: #111214;
+  font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; animation: arrive 0.35s cubic-bezier(0.2, 1, 0.3, 1) both;
+}
+.thread li.agent { justify-self: start; border-radius: 22px 22px 22px 6px; background: #111214; color: #fff; }
+@keyframes arrive { from { opacity: 0; transform: translateY(14px) scale(0.94); } }
+
+.say { display: flex; gap: 8px; padding: 6px; border-radius: 999px; background: #fff; color: #111214; }
+.say input {
+  flex: 1; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: none;
+  color: inherit; font: inherit; caret-color: #111214;
+}
+.say input::placeholder { color: #6a6c72; opacity: 1; }
+.say input:focus-visible { outline: none; }
+.say:focus-within { outline: 3px solid var(--day); outline-offset: 3px; }
+[data-state="day"] .say:focus-within { outline-color: #111214; }
+.say button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: #111214 !important; color: #fff !important; font: inherit; font-weight: 600; cursor: pointer; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>pw listen fixture</title>
+  <style>
+    body { font: 15px system-ui, sans-serif; margin: 24px; max-width: 520px; }
+    #status { color: #666; min-height: 1.4em; }
+    #messages { list-style: none; padding: 0; border: 1px solid #ddd; min-height: 120px; }
+    #messages li { padding: 6px 10px; border-bottom: 1px solid #eee; }
+    #messages li.out { text-align: right; color: #075e54; }
+    iframe { border: 1px solid #ddd; height: 48px; width: 100%; }
+  </style>
+</head>
+<body>
+  <h1>Fixture chat</h1>
+  <p id="status" aria-live="polite" data-state="online"></p>
+  <ul id="messages" aria-label="Messages"></ul>
+  <form id="composer">
+    <input id="draft" aria-label="Message" autocomplete="off">
+    <button type="submit">Send</button>
+  </form>
+  <chat-thread aria-label="Shadow thread"></chat-thread>
+  <iframe title="Embedded" srcdoc="<button id='inner'>Inside frame</button>"></iframe>
+  <script>
+    let list = document.getElementById('messages');
+    const status = document.getElementById('status');
+    let ids = 0;
+    // Every message carries a stable id, like chat apps' data-id.
+    function build(text, direction) {
+      const item = document.createElement('li');
+      item.className = direction;
+      item.setAttribute('role', 'row');
+      item.dataset.id = `msg-${++ids}`;
+      const body = document.createElement('span');
+      body.textContent = text;
+      const time = document.createElement('time');
+      time.textContent = ' 10:42';
+      item.append(body, time);
+      return item;
+    }
+    function row(text, direction, parent = list) {
+      const item = build(text, direction);
+      parent.append(item);
+      return item;
+    }
+    customElements.define('chat-thread', class extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: 'open' }).innerHTML = '<ul part="list"></ul>';
+      }
+    });
+    // Test hooks, driven with `pw eval`.
+    window.incoming = text => { row(text, 'in'); return true; };
+    window.burst = texts => { texts.forEach((text, i) => setTimeout(() => row(text, 'in'), i * 100)); return true; };
+    window.flood = count => { for (let i = 0; i < count; i++) row(`flood ${i}`, 'in'); return true; };
+    window.rerender = () => { const copy = [...list.children].map(node => node.cloneNode(true)); list.replaceChildren(...copy); return true; };
+    window.removeFirst = () => { list.firstElementChild && list.firstElementChild.remove(); return true; };
+    // Replace the whole list element, the way apps do when switching conversations.
+    window.swapList = () => {
+      const fresh = list.cloneNode(false);
+      list.replaceWith(fresh);
+      list = fresh;
+      return true;
+    };
+    // Virtualised-list behaviour seen on WhatsApp Web: rows leave and come back as
+    // new elements in later tasks, dividers appear, older history loads above.
+    window.recycle = count => {
+      const rows = [...list.children].slice(0, count);
+      const copies = rows.map(node => node.cloneNode(true));
+      rows.forEach(node => node.remove());
+      setTimeout(() => list.prepend(...copies), 60);
+      return rows.length;
+    };
+    window.divider = () => {
+      const line = document.createElement('li');
+      line.className = 'divider';
+      line.textContent = '1 unread message';
+      list.append(line);
+      return true;
+    };
+    window.loadOlder = texts => { list.prepend(...texts.map(text => build(text, 'in'))); return true; };
+    // A recycler that reuses the last row's element for a new message.
+    window.rekeyLast = text => {
+      const last = list.lastElementChild;
+      last.dataset.id = `msg-${++ids}`;
+      last.firstElementChild.textContent = text;
+      return last.dataset.id;
+    };
+    // The row is added first and its text filled in a moment later.
+    window.incomingLate = text => {
+      const item = row('', 'in');
+      setTimeout(() => { item.firstElementChild.textContent = text; }, 300);
+      return true;
+    };
+    // A reply quoting an earlier message: the old message's id appears inside the new row.
+    window.incomingQuote = text => {
+      const item = build(text, 'in');
+      const quote = document.createElement('blockquote');
+      quote.dataset.id = list.firstElementChild.dataset.id;
+      quote.textContent = list.firstElementChild.firstElementChild.textContent;
+      item.prepend(quote);
+      list.append(item);
+      return true;
+    };
+    // Someone writes at the very moment the agent does: while it types, or right after it sent.
+    window.interrupt = (whileTyping, after) => {
+      document.getElementById('draft').addEventListener('input', () => row(whileTyping, 'in'), { once: true });
+      new MutationObserver((records, watcher) => {
+        if (![...list.children].some(item => item.className === 'out')) return;
+        watcher.disconnect();
+        setTimeout(() => row(after, 'in'), 200);
+      }).observe(list, { childList: true });
+      return true;
+    };
+    // Switching conversations: the list element is replaced by one holding other messages.
+    window.openOtherChat = () => {
+      const fresh = list.cloneNode(true);
+      fresh.querySelectorAll('[data-id]').forEach(el => { el.dataset.id = `other-${el.dataset.id}`; });
+      list.replaceWith(fresh);
+      list = fresh;
+      return true;
+    };
+    window.typing = on => { status.textContent = on ? 'typing…' : ''; return true; };
+    window.setStatus = text => { status.textContent = text; return true; };
+    window.setState = value => { status.dataset.state = value; status.classList.toggle('flag'); return true; };
+    window.shadowIncoming = text => {
+      row(text, 'in', document.querySelector('chat-thread').shadowRoot.querySelector('ul'));
+      return true;
+    };
+    document.getElementById('composer').addEventListener('submit', event => {
+      event.preventDefault();
+      const draft = document.getElementById('draft');
+      if (draft.value.trim()) row(draft.value.trim(), 'out');
+      draft.value = '';
+    });
+  </script>
+</body>
+</html>

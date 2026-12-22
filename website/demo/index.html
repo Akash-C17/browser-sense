@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pick your seats</title>
+<meta name="description" content="A practice page for browser-sense. Ask your agent to hold two seats for you here. Nothing is really booked.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;700&family=Onest:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../site.css">
+<style>
+  :root { color-scheme: light; }
+  html, body { height: 100%; }
+  body { display: grid; grid-template-rows: 1fr auto; background: #fff; }
+  main { width: min(1120px, 100% - 40px); margin: auto; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 72px; align-items: center; padding-block: 24px; }
+  h1 { font-size: clamp(38px, 4.4vw, 56px); margin-bottom: 10px; }
+  #choice { font-size: 19px; }
+  .screen { height: 14px; margin: 0 8% 30px; border-radius: 50% 50% 0 0 / 100% 100% 0 0; background: #111214; }
+  .seats { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
+  .seats button { aspect-ratio: 1; padding: 0; border: 0; border-radius: 34% 34% 24% 24%; background: #e9e9e5; color: #55575d; font: 500 15px/1 var(--mono); cursor: pointer; transition: background 0.15s, transform 0.15s; }
+  .seats button:disabled { background: #111214; color: transparent; cursor: default; }
+  .seats button[aria-pressed="true"] { background: var(--day); color: #111214; transform: translateY(-3px); }
+  form { display: grid; gap: 18px; }
+  label { display: grid; gap: 6px; font-size: 15px; font-weight: 500; }
+  input { min-height: 58px; padding: 0 18px; border: 1.5px solid #cfcfca; border-radius: 16px; background: #fff; color: #111214; font: inherit; font-size: 20px; }
+  .button { width: 100%; min-height: 60px; font-size: 19px; background: #111214; color: #fff; }
+  .button:disabled { background: #cfcfca; color: #55575d; cursor: default; }
+  #toast { position: fixed; left: 50%; top: 24px; padding: 16px 28px; font-size: 20px; white-space: nowrap; border-radius: 999px; background: var(--day); color: #111214; font-weight: 600; translate: -50% -90px; opacity: 0; }
+  #toast.show { animation: flash 0.9s ease both; }
+  @keyframes flash { 0% { translate: -50% -90px; opacity: 0; } 22%, 74% { translate: -50% 0; opacity: 1; } 100% { translate: -50% -90px; opacity: 0; } }
+  footer { padding: 16px 20px 20px; text-align: center; font-size: 14px; color: #5b5d63; }
+  @media (max-width: 720px) { main { grid-template-columns: minmax(0, 1fr); gap: 34px; } .seats { gap: 7px; } .seats button { font-size: 13px; } h1 { font-size: 40px; } }
+</style>
+</head>
+<body>
+<main>
+  <section aria-label="Seats">
+    <div class="screen" aria-hidden="true"></div>
+    <div class="seats" id="seats"></div>
+  </section>
+  <form id="hold">
+    <div>
+      <h1>Pick your seats</h1>
+      <p id="choice" role="status">Saturday, 19:30</p>
+    </div>
+    <label>Name<input id="name" name="name" autocomplete="off"></label>
+    <button class="button" id="go" disabled>Hold seats</button>
+  </form>
+</main>
+<footer>A practice page for browser-sense. Nothing is really booked.</footer>
+<div id="toast" role="status"></div>
+<script>
+{
+  const taken = new Set(['A3', 'A4', 'B1', 'B6', 'B7', 'C2', 'C3', 'C8', 'D7', 'E4', 'E5']);
+  const seats = document.getElementById('seats');
+  const chosen = [];
+  const say = () => {
+    document.getElementById('choice').textContent = chosen.length ? `Saturday, 19:30 · ${chosen.join(', ')}` : 'Saturday, 19:30';
+    document.getElementById('go').disabled = !chosen.length;
+  };
+  for (const row of 'ABCDE') for (let n = 1; n <= 8; n++) {
+    const seat = document.createElement('button');
+    const id = row + n;
+    seat.type = 'button';
+    seat.textContent = id;
+    seat.disabled = taken.has(id);
+    seat.setAttribute('aria-label', `Seat ${id}${seat.disabled ? ', taken' : ''}`);
+    seat.setAttribute('aria-pressed', 'false');
+    seat.addEventListener('click', () => {
+      const at = chosen.indexOf(id);
+      at < 0 ? chosen.push(id) : chosen.splice(at, 1);
+      seat.setAttribute('aria-pressed', String(at < 0));
+      say();
+    });
+    seats.append(seat);
+  }
+  document.getElementById('hold').addEventListener('submit', event => {
+    event.preventDefault();
+    const toast = document.getElementById('toast');
+    toast.textContent = `Held for ${document.getElementById('name').value.trim() || 'you'}`;
+    toast.classList.remove('show');
+    void toast.offsetWidth;
+    toast.classList.add('show');
+    document.getElementById('go').textContent = 'Held for 10 minutes';
+    document.getElementById('go').disabled = true;
+  });
+}
+</script>
+</body>
+</html>

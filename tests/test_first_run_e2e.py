@@ -1,0 +1,187 @@
+"""Live: the path a new user takes, from the README's prompt to the first conversation.
+
+Run with `python3 scripts/e2e.py first_run`. Every test has an empty temporary home folder and its
+own headless browsers. Your Chrome profile, skills and installed commands are never touched.
+"""
+
+from __future__ import annotations
+
+import functools
+import importlib.util
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+ADAPTER = ROOT / "skills/browser-sense/scripts/pw.py"
+E2E = os.environ.get("BROWSER_SENSE_E2E") == "1"
+PERSONAL = ("PLAYWRIGHT_", "PW_", "PWTEST_", "CLAUDE_CODE_SESSION_ID", "CODEX_", "LOCAL_SYSTEM_", "SANDBOX_RUNTIME")
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+
+@unittest.skipUnless(E2E, "Live browser test: python3 scripts/e2e.py")
+class FirstRunE2E(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix="bs-first-")
+        self.addCleanup(scratch.cleanup)
+        sockets = tempfile.TemporaryDirectory(prefix="bs-sock-", dir="/tmp")
+        self.addCleanup(sockets.cleanup)
+        self.root = Path(scratch.name).resolve()
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith(PERSONAL)}
+        self.env.update(
+            HOME=str(self.home), PWTEST_SOCKETS_DIR=sockets.name, PW_OUTPUT_DIR=str(self.root / "out"),
+            npm_config_cache=os.environ.get("npm_config_cache", str(Path.home() / ".npm")),
+            CLAUDE_CODE_SESSION_ID=str(uuid4()), DISABLE_TELEMETRY="1", PYTHONDONTWRITEBYTECODE="1",
+        )
+
+    def serve(self, folder: Path) -> str:
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(folder)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def pw(self, *args: str, code: int | None = 0, command=(sys.executable, str(ADAPTER)), **env: str) -> str:
+        result = subprocess.run(
+            [*command, *args], env={**self.env, **env}, cwd=self.root, text=True,
+            capture_output=True, timeout=150, check=False,
+        )
+        if code is not None:
+            self.assertEqual(result.returncode, code, f"pw {' '.join(args)}\n{result.stdout}\n{result.stderr}")
+        return result.stdout + result.stderr
+
+    def open(self, *args: str, **env: str) -> None:
+        self.addCleanup(self.pw, *[arg for arg in args if arg.startswith("--session")], "close", code=None, **env)
+        self.pw(*args, **env)
+
+    def test_the_readme_prompt_installs_a_skill_that_sets_itself_up(self):
+        prompt = re.search(r"^npx .*skills add .*$", (ROOT / "README.md").read_text(encoding="utf-8"), re.M).group()
+        self.assertIn(" Veer376/browser-sense ", prompt)
+        # Install only what a fresh clone would contain.
+        clone = self.root / "browser-sense"
+        shutil.copytree(ROOT / "skills", clone / "skills", ignore=shutil.ignore_patterns("__pycache__"))
+        command = shlex.split(prompt.replace("Veer376/browser-sense", str(clone)))
+        result = subprocess.run(command, env=self.env, cwd=self.root, text=True, capture_output=True, timeout=150)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        skill = self.home / ".agents/skills/browser-sense"
+        for path in ("SKILL.md", "references/setup.md", "scripts/pw.py", "assets/icon.svg"):
+            self.assertTrue((skill / path).is_file(), path)
+        self.assertEqual((self.home / ".claude/skills/browser-sense").resolve(), skill.resolve())
+        self.assertEqual(sorted(path.name for path in self.home.iterdir() if path.is_dir()), [".agents", ".claude"],
+                         "the installer made folders for agents this person does not use")
+
+        installed = (sys.executable, str(skill / "scripts/pw.py"))
+        report = json.loads(self.pw("setup", "--json", command=installed))
+        self.assertEqual((report["status"], report["browser"]), ("ready", "standalone"))
+        self.assertEqual({step["status"] for step in report["steps"]}, {"ok"}, report["steps"])
+        self.assertEqual([step["name"] for step in report["steps"]][-3:], ["Hands", "Ears", "Eyes"])
+
+        again = json.loads(self.pw("setup", "--json", command=(report["command"],)))
+        details = {step["name"]: step["detail"] for step in again["steps"]}
+        self.assertEqual(again["status"], "ready")
+        self.assertIn("already there", details["Command"])
+
+    def test_the_hello_page_conversation(self):
+        page = self.serve(ROOT / "website") + "/hello/"
+        self.open("open", page)
+        visible = "() => ['waiting', 'ready', 'it'].map(id => !document.getElementById(id).hidden).join()"
+        self.assertIn("false,true,true", self.pw("--raw", "eval", visible))
+        # The commands references/setup.md tells the agent to run.
+        self.pw("listen", "start", "#thread", "--name", "hello", "--on", "added", "--key", "data-id", "--new-at", "end")
+        person = ("() => { document.getElementById('human').value = 'are you there?';"
+                  " document.getElementById('you').requestSubmit(); }")
+        self.pw("eval", person)
+        event = json.loads(self.pw("listen", "next", "hello", "--timeout", "20s"))
+        self.assertEqual(event["text"], "are you there?")
+        self.pw("replace", "#agent", "Yes, I heard you.", "--submit")
+        lines = "() => [...document.querySelectorAll('#thread li')].map(li => li.className + ': ' + li.textContent).join(' | ')"
+        self.assertIn("you: are you there? | agent: Yes, I heard you.", self.pw("--raw", "eval", lines))
+        self.assertIn('"timeout"', self.pw("listen", "next", "hello", "--timeout", "3s", code=124))
+        self.pw("eval", person)
+        self.assertEqual(json.loads(self.pw("listen", "next", "hello", "--timeout", "20s"))["key"], "you-3")
+
+    def test_two_conversations_cannot_touch_each_other(self):
+        page = self.serve(ROOT / "tests/fixtures") + "/listen-chat.html"
+        one, two = {"CLAUDE_CODE_SESSION_ID": "one"}, {"CLAUDE_CODE_SESSION_ID": "two"}
+        self.open("open", page, **one)
+        self.open("open", page, **two)
+        self.pw("eval", "() => localStorage.setItem('owner', 'conversation one')", **one)
+        read = ("--raw", "eval", "() => String(localStorage.getItem('owner'))")
+        self.assertIn("conversation one", self.pw(*read, **one))
+        self.assertIn("null", self.pw(*read, **two))
+        name = json.loads(self.pw("doctor", "--json", **one))["session"]
+        self.assertIn("belongs to another conversation", self.pw(f"--session={name}", "snapshot", code=2, **two))
+
+    def test_a_browser_with_its_own_folder_stays_signed_in(self):
+        page = self.serve(ROOT / "tests/fixtures") + "/listen-chat.html"
+        profile = ("--profile", str(self.home / ".local/share/browser-sense/profile"))
+        one, two = {"CLAUDE_CODE_SESSION_ID": "one"}, {"CLAUDE_CODE_SESSION_ID": "two"}
+        self.open("open", *profile, page, **one)
+        self.pw("eval", "() => { document.cookie = 'signedin=yes; max-age=9999' }", **one)
+        self.assertIn("already open", self.pw("open", *profile, page, code=2, **two))
+        self.pw("close", **one)
+        self.open("open", *profile, page, **two)
+        self.assertIn("signedin=yes", self.pw("--raw", "eval", "() => document.cookie", **two))
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "reads pixels with Pillow")
+    def test_observe_sees_what_its_own_click_caused(self):
+        from PIL import Image
+
+        self.open("open", self.serve(ROOT / "website") + "/demo/")
+        self.pw("click", "[aria-label='Seat C5']")
+        report = json.loads(self.pw("observe", "--click", "#go", "--duration", "2s", "--fps", "4", "--json"))
+        frames = json.loads(Path(report["manifest"]).read_text(encoding="utf-8"))["frames"]
+        yellow = []
+        for frame in frames:
+            with Image.open(frame["filename"]) as image:
+                top = image.convert("RGB").crop((0, 0, image.width, image.height // 8))
+                yellow.append(sum(red > 240 and blue < 140 for red, _, blue in top.getdata()) > 500)
+        self.assertFalse(yellow[0], "the first frame shows the page before the click")
+        self.assertIn(True, yellow, "the message the click caused was missed")
+        self.assertFalse(yellow[-1], "the message is gone again")
+        self.assertIn("nothing to click", self.pw("observe", "--click", "#nope", "--duration", "1s", code=1))
+
+    def test_video_and_a_phone_sized_screen(self):
+        page = self.serve(ROOT / "website") + "/demo/"
+        self.pw("setup", "--json")
+        self.open("open", page, "--mobile")
+        self.assertLess(int(self.pw("--raw", "eval", "() => innerWidth").strip()), 500)
+        video = self.root / "clip.webm"
+        self.pw("video", "start", str(video))
+        self.pw("click", "[aria-label='Seat C5']")
+        self.assertIn(f"Video: {video}", self.pw("video", "stop"))
+        self.assertGreater(video.stat().st_size, 1000)
+        self.assertIn("new browser window", self.pw("open", page))
+        self.assertGreater(int(self.pw("--raw", "eval", "() => innerWidth").strip()), 900)
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "makes a contact sheet with Pillow")
+    def test_the_words_of_a_message_that_comes_and_goes(self):
+        # The recipe in references/seeing.md.
+        self.open("open", self.serve(ROOT / "website") + "/demo/")
+        self.pw("click", "[aria-label='Seat C5']")
+        self.pw("replace", "#name", "Maya")
+        self.pw("listen", "start", "body", "--name", "after", "--on", "added,text", "--debounce", "0")
+        self.pw("observe", "--click", "#go", "--duration", "2s", "--fps", "4")
+        event = json.loads(self.pw("listen", "next", "after", "--include-self", "--timeout", "3s"))
+        self.assertIn("Held for Maya", [item["text"] for item in event.get("items", [event])])
+
+
+if __name__ == "__main__":
+    unittest.main()

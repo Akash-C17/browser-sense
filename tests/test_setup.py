@@ -1,0 +1,321 @@
+"""What a brand-new user meets first: identity, browser choice, setup, pairing. No browser needed."""
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/browser-sense/scripts/pw.py"
+SPEC = importlib.util.spec_from_file_location("pw_first_run", SCRIPT)
+pw = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(pw)
+setup = pw.setup
+
+TOKEN = "T" * 43
+
+
+def executable(path: Path, text: str = "#!/bin/sh\nexit 0\n") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+class EmptyHome(unittest.TestCase):
+    """Each test gets an empty home folder and a PATH with nothing of the developer's on it."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name).resolve() / "home"
+        self.home.mkdir()
+        self.bin = self.home / ".local/bin"
+        environment = mock.patch.dict(
+            os.environ, {"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, clear=True
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def run_pw(self, *args, **extra):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, extra), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = pw.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+
+class IdentityTests(unittest.TestCase):
+    def test_claude_code_conversations_get_their_own_session(self):
+        first, _, explicit = pw.extract_session(["snapshot"], {"CLAUDE_CODE_SESSION_ID": "one"})
+        again, _, _ = pw.extract_session(["snapshot"], {"CLAUDE_CODE_SESSION_ID": "one"})
+        other, _, _ = pw.extract_session(["snapshot"], {"CLAUDE_CODE_SESSION_ID": "two"})
+        self.assertRegex(first, r"^claude-[0-9a-f]{12}$")
+        self.assertEqual(first, again)
+        self.assertNotEqual(first, other)
+        self.assertFalse(explicit)
+        self.assertEqual(pw._owner({"CLAUDE_CODE_SESSION_ID": "one"}), "claude:one")
+
+    def test_codex_started_from_claude_code_is_codex(self):
+        env = {"CLAUDE_CODE_SESSION_ID": "outer", "CODEX_THREAD_ID": "inner"}
+        self.assertEqual(pw.extract_session(["snapshot"], env)[0], "codex-inner")
+        self.assertEqual(pw._owner(env), "codex:inner")
+
+
+class BrowserChoiceTests(EmptyHome):
+    def test_a_new_user_gets_a_separate_browser(self):
+        self.assertEqual(pw.browser_mode({}), "standalone")
+
+    def test_pairing_switches_to_their_own_chrome_and_the_variable_wins(self):
+        token_file = pw.chrome_token_file()
+        token_file.parent.mkdir(parents=True)
+        token_file.write_text(f"PLAYWRIGHT_MCP_EXTENSION_TOKEN={TOKEN}\n", encoding="utf-8")
+        self.assertEqual(pw.browser_mode({}), "existing")
+        self.assertEqual(pw.browser_mode({"PW_BROWSER_MODE": "standalone"}), "standalone")
+        env = pw.prepared_environment({"PW_BROWSER_MODE": "standalone", "PWTEST_SOCKETS_DIR": str(self.home / "s")})
+        self.assertNotIn("PLAYWRIGHT_MCP_EXTENSION_TOKEN", env)
+
+    def test_a_profile_folder_that_is_open_elsewhere_is_named_plainly(self):
+        folder = self.home / "profile"
+        folder.mkdir()
+        lock = folder / "SingletonLock"
+        lock.symlink_to(f"some-mac.local-{os.getpid()}")
+        opened = subprocess.CompletedProcess([], 0, "", "")
+        with mock.patch.object(pw, "_session_is_open", return_value=False), \
+                mock.patch.object(pw, "run_visible", return_value=opened) as run:
+            for args in (["open", "--profile", str(folder)], ["open", f"--profile={folder}", "https://example.com"]):
+                with self.assertRaisesRegex(pw.PwError, "already open"):
+                    pw.managed_open(args, "one", {"PW_BROWSER_MODE": "standalone"})
+            run.assert_not_called()
+            lock.unlink()
+            dead = subprocess.Popen(["/usr/bin/true"])
+            dead.wait()
+            lock.symlink_to(f"some-mac.local-{dead.pid}")
+            self.assertEqual(pw.managed_open(["open", "--profile", str(folder)], "one", {}), 0)
+            run.assert_called_once()
+
+
+class SandboxTests(EmptyHome):
+    def test_each_agent_is_told_how_to_leave_its_sandbox(self):
+        for variable, words in (
+            ("CODEX_SANDBOX", "request escalated permissions"),
+            ("CODEX_SANDBOX_NETWORK_DISABLED", "request escalated permissions"),
+            ("SANDBOX_RUNTIME", "turn the sandbox off"),
+        ):
+            for command in (["setup"], ["doctor"], ["--session=x", "open", "https://example.com"]):
+                with self.subTest(variable=variable, command=command), \
+                        mock.patch.object(pw, "run_upstream", side_effect=AssertionError("must not start")):
+                    code, _, err = self.run_pw(*command, **{variable: "1"})
+                    self.assertEqual(code, 2)
+                    self.assertIn("inside its sandbox", err)
+                    self.assertIn(words, err)
+                    self.assertNotIn("unknown_failure", err)
+
+    def test_help_works_anywhere(self):
+        code, out, _ = self.run_pw("--help", CODEX_SANDBOX="seatbelt")
+        self.assertEqual(code, 0)
+        self.assertIn("pw setup", out)
+
+
+class CommandTests(EmptyHome):
+    def test_a_new_home_gets_the_pw_command_once(self):
+        command, detail = setup.ensure_command()
+        self.assertEqual((command, detail), (str(self.bin / "pw"), "installed"))
+        self.assertEqual((self.bin / "pw").resolve(), setup.ADAPTER)
+        self.assertEqual(setup.ensure_command()[1], "already there")
+
+    def test_the_short_name_is_used_when_the_folder_is_on_path(self):
+        with mock.patch.dict(os.environ, {"PATH": f"{self.bin}:/usr/bin:/bin"}):
+            self.assertEqual(setup.ensure_command()[0], "pw")
+
+    def test_someone_elses_pw_is_never_touched(self):
+        theirs = executable(self.bin / "pw", "#!/bin/sh\necho theirs\n")
+        command, detail = setup.ensure_command()
+        self.assertEqual((command, detail), (str(self.bin / "browser-sense"), "installed"))
+        self.assertEqual(theirs.read_text(encoding="utf-8"), "#!/bin/sh\necho theirs\n")
+
+    def test_a_pw_elsewhere_on_path_also_counts_as_taken(self):
+        elsewhere = self.home / "tools"
+        executable(elsewhere / "pw")
+        with mock.patch.dict(os.environ, {"PATH": f"{elsewhere}:/usr/bin:/bin"}):
+            self.assertEqual(setup.ensure_command()[0], str(self.bin / "browser-sense"))
+        self.assertFalse((self.bin / "pw").exists())
+
+    def test_both_names_taken_still_leaves_a_command_to_use(self):
+        executable(self.bin / "pw")
+        executable(self.bin / "browser-sense")
+        command, detail = setup.ensure_command()
+        self.assertEqual(command, f"python3 {setup.ADAPTER}")
+        self.assertIn("not installed", detail)
+
+    def test_a_dead_link_from_an_older_copy_is_replaced_and_others_are_not(self):
+        self.bin.mkdir(parents=True)
+        (self.bin / "pw").symlink_to(self.home / "old/browser-sense/scripts/pw.py")
+        self.assertEqual(setup.ensure_command()[1], "installed")
+        self.assertEqual((self.bin / "pw").resolve(), setup.ADAPTER)
+        (self.bin / "pw").unlink()
+        (self.bin / "pw").symlink_to(self.home / "someone/else.py")
+        self.assertEqual(setup.ensure_command()[0], str(self.bin / "browser-sense"))
+        self.assertTrue((self.bin / "pw").is_symlink())
+
+
+class PrerequisiteTests(EmptyHome):
+    def node(self, version: str) -> dict:
+        folder = self.home / "node"
+        executable(folder / "node", f"#!/bin/sh\necho {version}\n")
+        executable(folder / "npx")
+        return {"PATH": f"{folder}:/usr/bin:/bin"}
+
+    def test_node_must_be_there_and_new_enough(self):
+        self.assertEqual(setup.check_node(self.node("v22.3.0")), "v22.3.0")
+        with self.assertRaisesRegex(setup.SetupProblem, "too old .*v16"):
+            setup.check_node(self.node("v16.20.2"))
+        with self.assertRaisesRegex(setup.SetupProblem, "Node.js is missing"):
+            setup.check_node({"PATH": str(self.home)})
+
+    def test_chrome_must_be_there(self):
+        with self.assertRaisesRegex(setup.SetupProblem, "google.com/chrome"):
+            setup.check_chrome({})
+        self.assertEqual(setup.check_chrome({"PLAYWRIGHT_MCP_EXECUTABLE_PATH": sys.executable}), "found")
+
+    def test_missing_prerequisites_are_all_reported_before_anything_is_downloaded(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                mock.patch.object(setup, "fetch_cli", side_effect=AssertionError("must not download")):
+            code = setup.setup(
+                ["--json"], {}, lambda env: {"PATH": str(self.home), "PW_BROWSER_MODE": "standalone"},
+                lambda env: ["playwright-cli"],
+            )
+        report = json.loads(out.getvalue())
+        self.assertEqual((code, report["status"]), (1, "needs_you"))
+        self.assertEqual([step["name"] for step in report["steps"]], ["Node.js", "Google Chrome"])
+        self.assertEqual({step["status"] for step in report["steps"]}, {"problem"})
+        self.assertFalse(self.bin.exists())
+
+
+    def test_another_system_gets_a_plain_answer_unless_a_browser_was_chosen(self):
+        def run(env):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(setup.sys, "platform", "linux"):
+                code = setup.setup(["--json"], {}, lambda _: {"PATH": str(self.home), **env}, lambda _: ["x"])
+            return code, json.loads(out.getvalue())
+        code, report = run({})
+        self.assertEqual((code, report["status"]), (1, "not_supported"))
+        self.assertIn("works on macOS for now", report["steps"][0]["detail"])
+        self.assertIn("/issues/new", report["steps"][0]["detail"])
+        self.assertEqual(run({"PLAYWRIGHT_MCP_EXECUTABLE_PATH": sys.executable})[1]["status"], "needs_you")
+
+    def test_windows_stops_before_the_first_unix_only_import(self):
+        code = ("import sys, runpy; sys.platform = 'win32'; sys.modules['fcntl'] = None;"
+                f" runpy.run_path({str(SCRIPT)!r}, run_name='__main__')")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("works on macOS for now", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+
+class ReportTests(EmptyHome):
+    def test_only_a_slow_step_says_what_it_is_doing(self):
+        for seconds, as_json, expected in ((0.2, False, True), (0, False, False), (0.2, True, False)):
+            out = io.StringIO()
+            real = setup.threading.Timer
+            with self.subTest(seconds=seconds, as_json=as_json), contextlib.redirect_stdout(out), \
+                    mock.patch.object(setup.threading, "Timer", side_effect=lambda _, say: real(0.05, say)):
+                with setup.Report(as_json).patience("downloading"):
+                    time.sleep(seconds)
+            self.assertEqual("downloading..." in out.getvalue(), expected)
+
+    def test_it_ends_with_what_to_do_next_with_the_person(self):
+        def last_lines(mode):
+            out = io.StringIO()
+            test = mock.Mock(hands=mock.Mock(return_value="h"), ears=mock.Mock(return_value="e"),
+                             eyes=mock.Mock(return_value="y"))
+            with contextlib.redirect_stdout(out), mock.patch.multiple(
+                    setup, check_node=mock.Mock(return_value="v22"), check_chrome=mock.Mock(return_value="found"),
+                    fetch_cli=mock.Mock(return_value="0.1.19"), ensure_pillow=mock.Mock(return_value="ready"),
+                    fetch_video_encoder=mock.Mock(return_value="ready"), SelfTest=mock.Mock(return_value=test)):
+                self.assertEqual(setup.setup([], {}, lambda _: {"PW_BROWSER_MODE": mode}, lambda _: ["x"]), 0)
+            return out.getvalue().split("Next, together with the person")[1]
+        command = str(self.bin / "pw")
+        fresh = last_lines("standalone")
+        self.assertIn(f"1. Say hello:  {command} open --headed {setup.HELLO_URL}", fresh)
+        self.assertIn("2. Ask:", fresh)
+        self.assertIn(f"3. Finish:     {command} close", fresh)
+        self.assertNotIn("Ask:", last_lines("existing"), "their Chrome is already paired")
+
+
+class PrivatePythonTests(EmptyHome):
+    def test_observe_moves_to_the_private_python_only_when_needed(self):
+        python = executable(setup.private_python())
+        with mock.patch.object(setup.os, "execve") as execve:
+            with mock.patch.object(setup, "has_pillow", return_value=True):
+                setup.use_private_python(["observe"])
+            with mock.patch.object(setup, "has_pillow", return_value=False), \
+                    mock.patch.dict(os.environ, {"PW_PRIVATE_PYTHON": "1"}):
+                setup.use_private_python(["observe"])
+            execve.assert_not_called()
+            with mock.patch.object(setup, "has_pillow", return_value=False):
+                setup.use_private_python(["observe", "--fps", "2"])
+        path, argv, env = execve.call_args.args
+        self.assertEqual(path, str(python))
+        self.assertEqual(argv, [str(python), str(setup.ADAPTER), "observe", "--fps", "2"])
+        self.assertEqual(env["PW_PRIVATE_PYTHON"], "1")
+
+
+class PairingTests(EmptyHome):
+    def pair(self, text: str):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "pair", "--stdin"], input=text, text=True, capture_output=True,
+            env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, check=False,
+        )
+
+    def test_pairing_saves_the_token_privately_and_never_prints_it(self):
+        result = self.pair(TOKEN)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(TOKEN, result.stdout + result.stderr)
+        token_file = pw.chrome_token_file()
+        self.assertEqual(stat.S_IMODE(token_file.stat().st_mode), 0o600)
+        self.assertEqual(pw._read_token(token_file), TOKEN)
+        code, out, _ = self.run_pw("unpair")
+        self.assertEqual(code, 0)
+        self.assertIn("deleted", out)
+        self.assertFalse(token_file.exists())
+        self.assertIn("Nothing to forget", self.run_pw("unpair")[1])
+
+    def test_anything_else_on_the_clipboard_is_refused_without_repeating_it(self):
+        result = self.pair("my private shopping list")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("shopping", result.stdout + result.stderr)
+        self.assertFalse(pw.chrome_token_file().exists())
+
+
+class VideoTests(EmptyHome):
+    def stop(self, stdout: str):
+        result = subprocess.CompletedProcess([], 0, stdout, "")
+        out = io.StringIO()
+        with mock.patch.object(pw, "run_upstream", return_value=result), contextlib.redirect_stdout(out):
+            code = pw.stop_video(["video-stop"], "one", {})
+        return code, out.getvalue()
+
+    def test_stop_prints_the_real_path(self):
+        video = self.home / "demo.webm"
+        video.write_bytes(b"video")
+        self.assertEqual(self.stop(f"### Result\n- [Video]({video})\n"), (0, f"Video: {video}\n"))
+
+    def test_a_link_to_a_file_that_was_never_written_is_an_error(self):
+        with self.assertRaisesRegex(pw.PwError, "Nothing was recorded.*pw setup"):
+            self.stop(f"- [Video]({self.home / 'absent.webm'})\n")
+
+    def test_other_commands_are_left_alone(self):
+        self.assertIsNone(pw.stop_video(["video-start"], "one", {}))
+
+
+if __name__ == "__main__":
+    unittest.main()

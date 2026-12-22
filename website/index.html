@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>browser-sense: hands, eyes and ears for your coding agent</title>
+<meta name="description" content="A skill for Claude Code and Codex. Paste one prompt, and your agent gets a real browser it can click in, watch and listen to.">
+<link rel="canonical" href="https://veer376.github.io/browser-sense/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://veer376.github.io/browser-sense/">
+<meta property="og:title" content="Give your agent hands, eyes and ears">
+<meta property="og:description" content="A skill for Claude Code and Codex. Paste one prompt, and your agent gets a real browser it can click in, watch and listen to.">
+<meta property="og:image" content="https://veer376.github.io/browser-sense/media/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;700&family=Onest:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="site.css">
+<style>
+  html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+  .hero {
+    display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); gap: clamp(32px, 6vw, 96px);
+    align-items: center; min-height: min(660px, 100svh - 90px); padding-block: 12px 72px;
+  }
+  .words { display: grid; gap: 24px; justify-items: start; }
+  .words p { font-size: clamp(18px, 1.5vw, 21px); max-width: 31em; }
+  .words small { font-size: 15px; }
+  .stage { display: grid; gap: 22px; align-content: end; min-height: 380px; }
+  .perch { width: clamp(150px, 19vw, 250px); aspect-ratio: 1; justify-self: center; margin-bottom: 8px; }
+  .stage .thread { min-height: 48px; }
+  #agent {
+    position: absolute; left: 0; top: 0; width: 240px; height: 240px; transform-origin: 0 0; pointer-events: none;
+    --rim: 3.4px; transition: transform 0.75s cubic-bezier(0.5, 0, 0.15, 1);
+  }
+  #status { min-height: 3.1em; font-size: 15px; text-align: center; text-wrap: balance; }
+  .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  section { padding-block: clamp(72px, 10vw, 136px); }
+  .sense { display: grid; gap: clamp(32px, 4vw, 56px); }
+  .intro { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); gap: 20px clamp(32px, 6vw, 96px); align-items: end; }
+  .intro p { max-width: 33em; }
+  .film { border-radius: 18px; border: 1px solid var(--line); width: 100%; background: #fff; }
+  figcaption { margin-top: 14px; font-size: 15px; color: var(--soft); }
+
+  .eyes { background: #111214; color: #f5f5f3; }
+  .eyes figcaption { color: #a6a8ae; }
+  .sheet { display: block; border-radius: 14px; background: #fff; padding: 14px 10px 0; }
+  .sheet img { width: 100%; }
+
+  .waits { display: grid; gap: 40px; }
+  .wait { display: grid; gap: 14px; }
+  .wait p { display: flex; justify-content: space-between; gap: 20px; }
+  .wait b { font-weight: 600; }
+  .track { position: relative; height: 56px; border-radius: 16px; background: var(--field); overflow: hidden; }
+  .track i { position: absolute; top: 14px; bottom: 14px; width: 3px; border-radius: 3px; background: currentColor; translate: -1.5px; }
+  .track .woke { width: auto; right: 0; top: 0; bottom: 0; left: 95%; translate: none; border-radius: 0; background: var(--day); }
+
+  .setup { background: var(--day); color: #111214; }
+  .setup .wrap { display: grid; gap: 36px; }
+  .prompt { border-radius: 20px; background: #111214; color: #fff; padding: clamp(20px, 3vw, 36px); display: grid; gap: 24px; justify-items: start; }
+  .prompt pre { margin: 0; width: 100%; font: 400 clamp(14px, 1.35vw, 17px)/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .prompt .button { background: #fff; color: #111214; }
+  .next { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px clamp(24px, 4vw, 56px); }
+  .next li { display: grid; gap: 4px; align-content: start; }
+  .next b, dt { font-weight: 600; font-size: 19px; }
+  .setup :focus-visible { outline-color: #111214; }
+  .prompt :focus-visible { outline-color: var(--day); }
+
+  dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px clamp(32px, 6vw, 96px); margin-top: 44px; }
+  dl div { display: grid; gap: 6px; align-content: start; }
+  footer { border-top: 1px solid var(--line); padding-block: 34px 44px; color: var(--soft); font-size: 15px; }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 40px; }
+  footer p { max-width: 46em; }
+  footer nav { display: flex; flex-wrap: wrap; gap: 4px 26px; }
+  footer nav a { min-height: 32px; }
+
+  @media (max-width: 860px) {
+    .hero, .intro, .next, dl { grid-template-columns: minmax(0, 1fr); }
+    .hero { padding-bottom: 48px; gap: 12px; }
+      .stage { min-height: 330px; }
+    .perch { width: 132px; margin-top: 26px; }
+    .next { gap: 22px; }
+    dl { gap: 30px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="sky" id="sky" data-state="night">
+  <div class="top wrap">
+    <a class="name" href="#sky"><sense-cursor></sense-cursor>browser-sense</a>
+    <nav><a href="#setup">Set it up</a><a href="https://github.com/Veer376/browser-sense">GitHub</a></nav>
+  </div>
+  <div class="hero wrap">
+    <div class="words">
+      <h1>Give your agent hands, eyes and ears</h1>
+      <p>A skill for Claude Code and Codex. You paste one prompt, and your agent gets a real browser it can click in, watch and listen to.</p>
+      <a class="button" id="first" href="#setup" data-copy>Copy the prompt</a>
+      <small>Free and open source. Works on a Mac.</small>
+    </div>
+    <div class="stage">
+      <div class="perch" id="perch"></div>
+      <ul class="thread" id="thread" aria-label="What you wrote"></ul>
+      <form class="say" id="wake">
+        <label class="hidden" for="message">Write something, and it will hear you</label>
+        <input id="message" name="message" autocomplete="off" maxlength="120" placeholder="Write something">
+        <button>Send</button>
+      </form>
+      <p id="status" role="status">It is listening. It is not checking this page.</p>
+    </div>
+  </div>
+  <sense-cursor id="agent" data-pw-state="listen"></sense-cursor>
+</header>
+
+<main>
+  <section>
+    <div class="wrap sense">
+      <div class="intro">
+        <h2>Hands to get things done</h2>
+        <p>Your agent clicks, types, fills in forms and uploads files in a real Chrome. You can follow its cursor: light runs through it on every click, and it wags its tail when something fails.</p>
+      </div>
+      <figure>
+        <video class="film" id="film" width="1280" height="720" poster="media/seats.jpg" muted loop playsinline controls preload="metadata" aria-label="An agent's cursor picks two seats, types a name and presses Hold seats.">
+          <source src="media/seats.mp4" type="video/mp4">
+        </video>
+        <figcaption>An agent holding two seats. It filmed this itself, and I cut the pauses.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="eyes">
+    <div class="wrap sense">
+      <div class="intro">
+        <h2>Eyes that notice movement</h2>
+        <p>A screenshot shows one moment. Here your agent pressed a button and got the next two seconds as one picture. That is how it sees an animation, a loading state, or a message that comes and goes.</p>
+      </div>
+      <figure>
+        <picture class="sheet">
+          <source media="(max-width: 640px)" srcset="media/contact-sheet-phone.png" width="780" height="848">
+          <img src="media/contact-sheet.png" width="1560" height="424" loading="lazy" alt="Eight frames of a phone-sized page, a quarter of a second apart. The cursor presses Hold seats, a yellow message drops in, and by the fifth frame it is gone.">
+        </picture>
+        <figcaption>A quarter of a second between frames. The yellow message was on screen for less than a second.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap sense">
+      <div class="intro">
+        <h2>Ears that let it sleep</h2>
+        <p>Agents usually wait by looking again and again, and every look costs tokens. browser-sense leaves a small listener in the page instead. Your agent stops working, and the change itself wakes it up.</p>
+      </div>
+      <figure class="waits">
+        <div class="wait">
+          <p><b>Looking every 30 seconds</b><span>20 looks</span></p>
+          <div class="track" id="looks" aria-hidden="true"></div>
+        </div>
+        <div class="wait">
+          <p><b>Listening</b><span>1 wake-up</span></p>
+          <div class="track" aria-hidden="true"><i class="woke"></i></div>
+        </div>
+        <figcaption>Waiting for a reply that takes ten minutes.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="setup" id="setup">
+    <div class="wrap">
+      <h2>Paste this into your agent</h2>
+      <div class="prompt">
+<pre id="prompt">Install the browser-sense skill and set it up with me. Run:
+npx -y skills add Veer376/browser-sense -g -y -a claude-code -a codex
+Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
+        <button class="button" id="copy" data-copy>Copy the prompt</button>
+      </div>
+      <ol class="next">
+        <li><b>It gets ready</b><span>Your agent installs what is missing and tests everything. That takes about a minute.</span></li>
+        <li><b>You say hello</b><span>A page opens. Write something there, and your agent wakes up and answers you.</span></li>
+        <li><b>You choose</b><span>It asks if you need sites where you are signed in. If not, you are done.</span></li>
+      </ol>
+      <p>You need a Mac, Google Chrome and Node.js 18 or newer. If something is missing, your agent will tell you.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Good to know</h2>
+      <dl>
+        <div><dt>Does it use my logins?</dt><dd>Not unless you want it to. It starts with a separate browser that knows nothing about you. When a task needs a login, you sign in there once, or you connect your own Chrome.</dd></div>
+        <div><dt>What does it put on my Mac?</dt><dd>About 80 MB in your own folders: Microsoft's Playwright CLI, a video encoder and a picture library. No admin rights, and nothing keeps running in the background. <a href="https://github.com/Veer376/browser-sense/blob/main/skills/browser-sense/references/setup.md#remove-it">How to remove it</a></dd></div>
+        <div><dt>What does it send?</dt><dd>Nothing. The skills installer counts installs without knowing who you are, and you can switch that off.</dd></div>
+        <div><dt>Is this not just Playwright?</dt><dd>It is built on Playwright CLI, and every one of its commands still works. browser-sense adds the setup, the listening, the pictures of movement, and a separate session for each conversation.</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>An independent project by <a href="https://github.com/Veer376">Veer376</a>, built on Playwright CLI. Not an official product of Microsoft, Google, OpenAI or Anthropic.</p>
+    <nav><a href="https://github.com/Veer376/browser-sense">GitHub</a><a href="https://github.com/Veer376/browser-sense/issues/new?template=what_you_did.yml">Tell me what you did with it</a></nav>
+  </div>
+</footer>
+
+<script src="cursor.js"></script>
+<script>
+{
+  const el = id => document.getElementById(id);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // The agent's cursor sits large on its perch. When it hears you, it shrinks to its
+  // real size and shows you what to press.
+  const sky = el('sky');
+  const agent = el('agent');
+  let target = el('perch');
+  const spot = () => {
+    const area = sky.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    return target === el('perch')
+      ? { x: box.left - area.left, y: box.top - area.top, scale: box.width / 240 }
+      : { x: box.right - area.left - 44, y: box.bottom - area.top - 20, scale: 0.19 };
+  };
+  const place = () => {
+    const { x, y, scale } = spot();
+    agent.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  };
+  const glide = async to => {
+    target = to;
+    place();
+    if (!calm) await new Promise(done => setTimeout(done, 750));
+  };
+  new ResizeObserver(place).observe(sky);
+  document.fonts.ready.then(place);
+
+  // The ears, for real: nothing here checks the list. The browser reports the change.
+  let since = performance.now();
+  let night;
+  const ears = new MutationObserver(async changes => {
+    const line = changes.flatMap(change => [...change.addedNodes]).pop();
+    if (!line) return;
+    const waited = Math.round((performance.now() - since) / 1000);
+    since = performance.now();
+    clearTimeout(night);
+    const { x, y } = spot();
+    sky.style.setProperty('--from-x', `${x}px`);
+    sky.style.setProperty('--from-y', `${y}px`);
+    sky.dataset.state = 'day';
+    el('status').textContent = waited > 1
+      ? `It heard you. It waited ${waited} seconds and looked 0 times.`
+      : 'It heard you, without looking.';
+    await agent.play('heard');
+    if (target === el('perch')) await glide(el('first'));
+    await agent.play('click', 800);
+    night = setTimeout(async () => {
+      sky.dataset.state = 'night';
+      el('status').textContent = 'It is listening. It is not checking this page.';
+      since = performance.now();
+      await glide(el('perch'));
+    }, 14000);
+  });
+  ears.observe(el('thread'), { childList: true });
+
+  el('wake').addEventListener('submit', event => {
+    event.preventDefault();
+    const text = el('message').value.trim();
+    if (!text) {
+      agent.play('error', 900);
+      return el('message').focus();
+    }
+    el('message').value = '';
+    const line = document.createElement('li');
+    line.textContent = text;
+    el('thread').replaceChildren(line);
+  });
+
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    button.addEventListener('click', async () => {
+      const label = button.textContent;
+      try {
+        await navigator.clipboard.writeText(el('prompt').textContent);
+        button.textContent = 'Copied. Now paste it into your agent';
+      } catch {
+        getSelection().selectAllChildren(el('prompt'));
+        button.textContent = 'Selected. Press Command C';
+      }
+      setTimeout(() => { button.textContent = label; }, 4000);
+    });
+  }
+
+  el('looks').innerHTML = Array.from({ length: 20 }, (_, n) => `<i style="left:${(n + 0.5) * 5}%"></i>`).join('');
+
+  if (!calm) new IntersectionObserver(([film]) => {
+    film.isIntersecting ? el('film').play().catch(() => {}) : el('film').pause();
+  }, { threshold: 0.4 }).observe(el('film'));
+}
+</script>
+</body>
+</html>

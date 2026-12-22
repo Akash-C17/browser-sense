@@ -1,0 +1,21 @@
+name: What I did with it
+description: Show what your agent did with browser-sense. One sentence is enough.
+title: "I used it to "
+labels: ["show and tell"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did your agent do?
+      placeholder: It watched our deploy page overnight and posted a summary when it turned green.
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Which agent?
+      options: [Claude Code, Codex, Another one]
+  - type: textarea
+    id: annoying
+    attributes:
+      label: What was annoying?

@@ -1,0 +1,98 @@
+<p align="center"><img src="skills/browser-sense/assets/icon.svg" width="84" alt=""></p>
+
+<h1 align="center">browser-sense</h1>
+
+<p align="center">Hands, eyes and ears for your coding agent's browser.</p>
+
+<p align="center">
+  <a href="https://veer376.github.io/browser-sense/">
+    <img src="website/media/seats.gif" width="760" alt="An agent's cursor picks two seats on a web page, types a name and presses Hold seats.">
+  </a>
+</p>
+
+A skill for Claude Code and Codex. You paste one prompt, and your agent gets a real Chrome it can use.
+
+- **Hands.** It clicks, types, fills in forms and uploads files.
+- **Eyes.** It takes screenshots, records video, and turns a few seconds of motion into one picture it can read.
+- **Ears.** It sleeps until something on the page changes, then wakes up and acts. It does not keep checking.
+
+## Set it up
+
+Paste this into Claude Code or Codex:
+
+```text
+Install the browser-sense skill and set it up with me. Run:
+npx -y skills add Veer376/browser-sense -g -y -a claude-code -a codex
+Then follow ~/.agents/skills/browser-sense/references/setup.md
+```
+
+It takes about a minute. Your agent installs what is missing, tests everything, and opens a page where you can say hello to it.
+
+You need a Mac, Google Chrome and Node.js 18 or newer. If something is missing, your agent will tell you.
+
+## Things to ask for
+
+- "Open my site on a phone-sized screen and tell me what looks wrong."
+- "Go through the checkout and record a video of it."
+- "This animation stutters. Look at it and find out where."
+- "Watch this page and tell me when the build finishes."
+- "Listen to this chat. When I write there, do what I ask and answer in the chat."
+
+## How the ears work
+
+Agents usually wait by looking again and again, and every look costs tokens. browser-sense puts a small listener inside the page instead.
+
+```bash
+pw listen start '#messages' --name inbox --on added
+pw listen next inbox --timeout 30m
+```
+
+`listen next` stays quiet until something changes. Then it prints what changed and exits, which is what wakes Claude Code up. Changes that happen while your agent is busy wait in line, and your agent's own clicks do not count. [How listening works](skills/browser-sense/references/listening.md)
+
+## How the eyes work
+
+![Eight frames of a phone-sized page, a quarter of a second apart. The cursor presses Hold seats, a yellow message drops in, and by the fifth frame it is gone.](website/media/contact-sheet.png)
+
+```bash
+pw observe --click e12 --duration 2s --fps 4
+```
+
+A screenshot shows one moment. `pw observe` shows a few seconds, as timed frames in one picture. Above, it pressed the button and caught a message that was on screen for less than a second. [More about seeing](skills/browser-sense/references/seeing.md)
+
+## Your logins
+
+Your agent starts with a separate browser that knows none of your logins. If a task needs one, you choose: sign in once in a separate browser that remembers it, or connect your own Chrome through Microsoft's Playwright Extension. [Both ways explained](skills/browser-sense/references/logins.md)
+
+An agent that works in a signed-in browser acts as you. Tell it what it may send, buy or delete.
+
+## What it puts on your Mac
+
+| What | Where | Size |
+|---|---|---|
+| The skill | `~/.agents/skills/browser-sense`, linked into `~/.claude/skills` | under 1 MB |
+| The command `pw` | `~/.local/bin/pw` | a link |
+| Microsoft's Playwright CLI | npm's own cache, `~/.npm` | about 60 MB |
+| Its video encoder | `~/Library/Caches/ms-playwright` | about 3 MB |
+| Pillow, which draws the contact sheets | `~/.local/share/browser-sense` | about 20 MB |
+
+No admin rights, no background service, no account. browser-sense sends nothing anywhere. The `skills` installer counts installs anonymously; put `DISABLE_TELEMETRY=1` in front of its command if you prefer not to be counted. [How to remove it all](skills/browser-sense/references/setup.md#remove-it)
+
+## Is this not just Playwright?
+
+It is built on [Playwright CLI](https://github.com/microsoft/playwright-cli) from Microsoft, and every one of its commands still works through `pw`. browser-sense adds the parts that were missing when I used it every day:
+
+- one prompt instead of a setup guide, with a test that proves it works
+- listening for changes
+- contact sheets
+- a separate session for each conversation, so two agents do not fight over one browser
+- a cursor you can follow: light runs through it on every click, and it wags its tail when something fails
+
+## Help and ideas
+
+Tell me [what you did with it](https://github.com/Veer376/browser-sense/issues/new?template=what_you_did.yml), [what broke](https://github.com/Veer376/browser-sense/issues/new?template=bug_report.yml), or [what is missing](https://github.com/Veer376/browser-sense/issues/new?template=idea.yml). [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the tests.
+
+## Credits
+
+Made by [Veer376](https://github.com/Veer376). It runs Playwright CLI by Microsoft and began as a copy of the `playwright` skill in [openai/skills](https://github.com/openai/skills). Details are in [NOTICE](NOTICE). It is an independent project, not an official product of Microsoft, Google, OpenAI or Anthropic.
+
+[Apache License 2.0](LICENSE)
