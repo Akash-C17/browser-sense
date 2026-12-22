@@ -132,6 +132,7 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
   const is = (name, on) => { for (const node of [all, chat]) node.classList.toggle(name, on); };
 
   let act = '';           // what the agent does right now: 'mouse', 'keys', 'script' or nothing
+  let keys = null;        // the keys it is about to press, if known. All others are the person's
   let writing = false;    // the person has started a message
   let last = -Infinity;   // when they last did something in the chat
   let mine = false;       // their place is in the chat, also when the agent or a new page has the focus
@@ -167,9 +168,11 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
   const size = () => {
     frame.style.height = talk.offsetHeight + 28 + (card.offsetHeight ? card.offsetHeight + 40 : 74) + 'px';
   };
+  // The agent's keys go to whatever has the focus, so that stays where it is until the agent is done.
+  const held = () => act === 'keys' || act === 'script';
   const enter = () => {
     mine = true;
-    if (act === 'keys') return;  // they go to whatever has the focus
+    if (held()) return;
     if (!inside()) before = document.activeElement;
     field.focus({preventScroll: true});
   };
@@ -212,7 +215,7 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
       if (opened) show();
     },
     // A button leaves the focus where it is, and the agent's keys need it for a moment.
-    mousedown: event => { if (opened || act === 'keys' || event.target.closest('button')) event.preventDefault(); },
+    mousedown: event => { if (opened || held() || event.target.closest('button')) event.preventDefault(); },
     click: event => {
       const pressed = event.target.closest('button');
       if (pressed === fold) hide();
@@ -220,7 +223,7 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
     },
     input: () => { fit(); report(true); },
     keydown: event => {
-      if (act === 'keys') return event.preventDefault();
+      if (held()) return pressed(event) ? event.preventDefault() : type(event);
       if (event.isComposing) return;
       if (event.key === 'Tab') setTimeout(() => { mine = inside(); });
       else if (event.key === 'Escape') hide();
@@ -236,9 +239,19 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
   };
   const onChat = event => handle[event.type](event);
 
+  // Is this the agent's next key? If both press the same one, it does not matter who gets which.
+  const pressed = ({key = '', code = ''}) => {
+    if (act !== 'keys' || !keys) return act === 'keys';
+    const next = keys[0]?.toLowerCase();
+    const found = !!next && (next === key.toLowerCase() || next === code.toLowerCase()
+      || next === 'controlormeta' && /^(Control|Meta)$/.test(key));
+    if (found) keys.shift();
+    return found;
+  };
   // Does with a key what the field would have done with it.
   const type = event => {
     const {key} = event;
+    if (held()) event.preventDefault();  // the page has the focus, and this is not for the page
     if (event.metaKey || event.ctrlKey || key.length > 1 && !/^(Enter|Backspace|Escape)$/.test(key)) return;
     event.preventDefault();
     if (key === 'Escape') return hide();
@@ -251,10 +264,11 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
   // The agent clicked somewhere, or a new page came, and the person just writes on. Then the key
   // is for the chat, not for the page. The chat itself takes a moment to appear on a new page.
   const writeOn = event => {
+    if (pressed(event)) return;
     const {key = '', metaKey, ctrlKey} = event;
     const writes = key.length === 1 ? key === 'v' || !metaKey && !ctrlKey
       : /^(Enter|Backspace|Delete|Escape|Arrow\w+|Dead|Process)$/.test(key);
-    if (!writes || act === 'keys' || told && !(mine && isOpen() && since(last) < 120000)) return;
+    if (!writes || told && !(mine && isOpen() && since(last) < 120000)) return;
     if (!host.isConnected && (ready === document || since(born) > (told ? 10000 : 1000))) return;
     event.stopImmediatePropagation();
     if (!told) {
@@ -392,6 +406,7 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
     place();
     if ('act' in message) {
       act = message.act;
+      keys = message.keys || null;
       is('aside', act === 'script' || act === 'mouse' && covers(message.at));
       if (act) { shine(); leave(); }
       // Keys in a frame of the page do not pass by here, so the person gets the focus back at once.

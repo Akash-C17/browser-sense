@@ -38,7 +38,6 @@ EXTENSION_INSTALL_URL = (
 ATTACH_TIMEOUT_SECONDS = 60.0
 TILE_AREA = 320 * 240  # contact-sheet cell, in pixels
 TILE_SIDE = 640
-FOCUS_LOST = "target did not retain focus"
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 GLOBAL_COMMANDS = {
     "close-all",
@@ -694,8 +693,6 @@ def replace(raw_args: list[str], session: str, env: dict[str, str]) -> int:
         env,
     )
     if result.returncode != 0:
-        if FOCUS_LOST in result.stdout + result.stderr:
-            _was_it_the_person(session, "replace")
         _emit_result(result, env)
         return result.returncode
     try:
@@ -1510,16 +1507,6 @@ def _keep_listening(session: str, env: dict[str, str], *, any_tab: bool = False)
 
 class NoteFirst(Exception):
     """The person has something to say, so the agent's next step has to wait."""
-
-
-def _was_it_the_person(session: str, command: str) -> None:
-    """A field that loses the focus can mean that they have just opened the chat, and start to write."""
-    mail = _mail(session)
-    for _ in range(4 if mail.on_screen() else 0):
-        reason = mail.person_first()
-        if reason:
-            raise NoteFirst(f"Not done: `{command}`. {reason} Then look at the page and decide again what to do.")
-        time.sleep(notes.LOOK_SECONDS)
 
 
 @contextlib.contextmanager

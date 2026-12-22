@@ -41,7 +41,7 @@ class GuideE2E(unittest.TestCase):
 
     def setUp(self):
         self.live.run("notes")
-        self.person("if (await part(node => node.nodeName === 'TEXTAREA')) { await openBox(); for (const _ of await typed()) await press('Backspace'); await press('Escape'); }")
+        self.person("if (await box() && await part(node => node.nodeName === 'TEXTAREA')) { await openBox(); for (const _ of await typed()) await press('Backspace'); await press('Escape'); }")
         self.ok("goto", self.page_url)
         self.eventually(lambda: self.look(), "the box did not appear")
 

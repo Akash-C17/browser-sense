@@ -34,6 +34,14 @@ const alive = pid => {
 // A page that is blocked, by an alert for example, must not hold up the agent.
 const soon = promise => Promise.race([promise, new Promise(done => setTimeout(done, 600).unref())]);
 
+// The keys that a call is about to press, so that the page can tell them from the person's.
+// Playwright puts a character that is not on a keyboard, such as é, into the page without a key.
+const keysOf = ({method, params = {}}) => {
+  if (/type$/i.test(method)) return (String(params.text).match(/[\x20-\x7e\r\n]/g) || []).map(key => /[\r\n]/.test(key) ? 'Enter' : key);
+  if (/(press|down)$/i.test(method) && params.key) return params.key.match(/\+$|[^+]+/g);
+  return method === 'fill' && !params.value ? ['Delete'] : [];
+};
+
 function createGuide(folder, recorder) {
   const views = new Map();      // Playwright's page: its chat, and how to reach it
   let talk = [];                // what both sides said: {id, from, text, at, read, seen}
@@ -188,14 +196,14 @@ function createGuide(folder, recorder) {
   };
   // The page has the last word: it knows a key before this process does. If nobody is writing,
   // it gives the focus back to the agent for this one step.
-  async function act(view, kind, {call, at, must} = {}) {
+  async function act(view, kind, {call, at, must, keys} = {}) {
     if (unread) look();  // somebody may have read them a moment ago
     if (!must && (unread || Date.now() - typingSince < PAUSE_MS)) stop(call);
     if (call) acts.add(call);
     if (!view) return;
     const before = view.act;
     Object.assign(view, {act: kind, call});
-    if (await soon(send(view, {act: kind, at, must})) !== 'writing') return;
+    if (await soon(send(view, {act: kind, at, must, keys})) !== 'writing') return;
     view.act = before;
     stop(call);
   }
@@ -207,7 +215,7 @@ function createGuide(folder, recorder) {
     onBeforeInputAction: ({metadata}, {attribution: {page}}, at) => act(views.get(page),
       /^(keyboard|fill|press|type)/.test(metadata.method) ? 'keys' : 'mouse',
       // A mouse button or a key that is down has to come up again.
-      {call: metadata.id, at, must: page.mouse._buttons.size + page.keyboard._pressedKeys.size > 0}),
+      {call: metadata.id, at, keys: keysOf(metadata), must: page.mouse._buttons.size + page.keyboard._pressedKeys.size > 0}),
     onAfterCall: ({metadata}, {attribution: {page}}) => {
       const view = views.get(page);
       if (view?.call === metadata.id) rest(view, view.script ? 'script' : '');

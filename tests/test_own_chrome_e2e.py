@@ -161,6 +161,21 @@ class OwnChromeE2E(unittest.TestCase):
                 self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], told)
                 self.assertIn(self.page()["name"], ("", "Maya"))
 
+    def test_the_person_writes_while_the_agent_types_a_long_text(self):
+        """Both use the same keyboard, so for a second or more their letters arrive mixed."""
+        self.ok("open", self.live.base + "/guide.html")
+        self.live.opened = True
+        self.person("await openBox(); await press('Escape')")
+        text = "The quick brown fox jumps over the lazy dog. " * 40
+        told = "No, a letter to my aunt in the North"
+        self.live.run("eval", "() => { document.getElementById('name').value = 'old'; return 1; }")
+        done = self.while_the_agent(
+            "for (let i = 0; i < 400 && !await page.evaluate(() => /The quick/.test(document.getElementById('name').value)); i++) await wait(10);"
+            f"await openBox(); await write('{told}', 5); await press('Enter')", "replace", "#name", text)
+        self.assertIn(done.returncode, (0, 4), done.stdout + done.stderr)
+        self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], told)
+        self.assertEqual(self.page()["name"], text)
+
     def test_the_person_writes_on_while_a_new_page_comes(self):
         self.ok("open", self.live.base + "/guide.html")
         self.live.opened = True
