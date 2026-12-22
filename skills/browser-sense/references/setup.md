@@ -5,11 +5,11 @@ This page is for the coding agent doing the setup. The person asked for this, so
 There are four steps, and the setup is finished after the fourth:
 
 1. [Run setup](#1-run-setup)
-2. [Say hello in the browser, together](#2-say-hello-in-the-browser-together)
-3. [Ask about logins](#3-ask-about-logins)
+2. [Connect their Chrome](#2-connect-their-chrome)
+3. [Say hello in the browser, together](#3-say-hello-in-the-browser-together)
 4. [Finish](#4-finish)
 
-Before the first command, tell the person: "This takes about a minute. If you are asked whether I may run `pw`, you can choose *don't ask again*."
+Before the first command, tell the person: "This takes about three minutes, and I need you for two short steps. If you are asked whether I may run `pw`, you can choose *don't ask again*."
 
 ## 1. Run setup
 
@@ -27,7 +27,32 @@ Every line should start with ✓. If a line starts with ✗, it says what to do.
 
 The commands below use `~/.local/bin/pw`, which works even when `pw` alone is not found. If setup printed a different command, use that one.
 
-## 2. Say hello in the browser, together
+## 2. Connect their Chrome
+
+Microsoft's free **Playwright Extension** lets you open tabs in the person's own Chrome, where they are already signed in. Do not skip this step yourself; only the person can. If setup said their Chrome is already paired, go on to step 3.
+
+Tell them what to do **before** you run the command, because they may not see what it prints:
+
+> Now let's connect your own Chrome, so that I can use the sites you are signed in to. I am opening the page of the Playwright Extension, made by Microsoft.
+>
+> 1. Click **Add to Chrome**.
+> 2. Click the extension's icon in the toolbar. It may be under the puzzle piece.
+> 3. Copy the token on the page that opens. Don't paste it here, I'll notice when you have copied it.
+>
+> If you would rather not, say "skip". I'll use a separate browser without your logins.
+
+Then run this. It opens the page in their Chrome, waits until the token is copied, and saves it:
+
+```bash
+~/.local/bin/pw pair --install
+```
+
+It waits up to 10 minutes. Run it as a background command if your harness wakes you when a background command exits (Claude Code does). Otherwise run it in the foreground with a `--timeout` your harness allows, and run it again if it ends with exit code 124.
+
+- **It ends with "Saved in …":** their Chrome is connected. Go on to step 3.
+- **They say "skip":** stop the command and go on to step 3. Everything works in a separate browser too. [logins.md](logins.md) says how to use logins there, and how to connect their Chrome later.
+
+## 3. Say hello in the browser, together
 
 Open the page and listen to it:
 
@@ -35,9 +60,9 @@ Open the page and listen to it:
 ~/.local/bin/pw open --headed https://veer376.github.io/browser-sense/hello/ && ~/.local/bin/pw listen start '#thread' --name hello --on added --key data-id --new-at end
 ```
 
-Tell them: "A browser window just opened. Write something in it. I'll hear it."
+Tell them: "A page just opened in the browser. Write something in it. I'll hear it."
 
-Then wait. Run this as a background command if your harness wakes you when a background command exits (Claude Code does). Otherwise run it in the foreground:
+Then wait, in the background or in the foreground as in step 2:
 
 ```bash
 ~/.local/bin/pw listen next hello --timeout 5m
@@ -49,14 +74,7 @@ When it returns, `text` is what they wrote. Answer it in the page, in one short 
 ~/.local/bin/pw replace '#agent' "Your answer" --submit
 ```
 
-People often write back, so listen once more with `--timeout 45s`, and answer again if something comes. When a wait times out (exit code 124), say that it works and go on to step 3.
-
-## 3. Ask about logins
-
-**Ask**, and wait for the answer: "Will I need sites where you are signed in? If not, we are done."
-
-- **No:** nothing to do. You keep using a separate browser that forgets everything when it closes.
-- **Yes:** follow [logins.md](logins.md). It has two ways, and the first needs no preparation at all.
+People often write back, so listen once more with `--timeout 45s`, and answer again if something comes. When a wait times out (exit code 124), say that it works and go on to step 4.
 
 ## 4. Finish
 
@@ -66,7 +84,8 @@ People often write back, so listen once more with `--timeout 45s`, and answer ag
 
 Then tell the person, in a few short lines:
 
-- that browser-sense is ready, and an example of what to ask next, such as "open my site on a phone-sized screen and record the checkout" or "watch this page and tell me when the build finishes"
+- that browser-sense is ready, and which browser it uses from now on: their own Chrome, or a separate one
+- an example of what to ask next, such as "open my site on a phone-sized screen and record the checkout" or "watch this page and tell me when the build finishes"
 - once, that if they find it useful, a star at https://github.com/Veer376/browser-sense helps other people find it. Do not star it for them.
 
 ## If something goes wrong
@@ -79,6 +98,7 @@ Then tell the person, in a few short lines:
 | `works on macOS for now` | It does not run on this system yet. Tell the person, and give them the link it prints. |
 | `python3` opens a window about developer tools | The person clicks Install there and waits for it to finish. |
 | A warning at Contact sheets or Video | Everything else works. Run setup again later to add it. |
+| `Chrome did not connect within 60s` | The extension is not in the Chrome profile they used last. They click into a window of the profile that has it, and you run `pw open` again. |
 | ✗ at Browser | Run `pw diagnose --failures`, fix what it names, and run setup again. |
 | `pw: command not found` | Use `~/.local/bin/pw`. |
 
@@ -90,4 +110,4 @@ rm ~/.local/bin/pw
 rm -r ~/.local/share/browser-sense ~/.local/state/pw-adapter
 ```
 
-`pw unpair` first, if the person had paired their own Chrome.
+`pw unpair` first, if their own Chrome was connected. The person removes the Playwright Extension in Chrome themselves, at `chrome://extensions`.

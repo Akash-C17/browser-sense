@@ -26,7 +26,11 @@ npx -y skills add Veer376/browser-sense -g -y -a claude-code -a codex
 Then follow ~/.agents/skills/browser-sense/references/setup.md
 ```
 
-It takes about a minute. Your agent installs what is missing, tests everything, and opens a page where you can say hello to it.
+It takes about three minutes:
+
+1. Your agent installs what is missing and tests everything.
+2. You add Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) to your Chrome and copy its token. Your agent opens the page for you, and notices when you have copied it.
+3. A page opens in your browser. Say hello there, and your agent wakes up and answers.
 
 You need a Mac, Google Chrome and Node.js 18 or newer. If something is missing, your agent will tell you.
 
@@ -61,9 +65,9 @@ A screenshot shows one moment. `pw observe` shows a few seconds, as timed frames
 
 ## Your logins
 
-Your agent starts with a separate browser that knows none of your logins. If a task needs one, you choose: sign in once in a separate browser that remembers it, or connect your own Chrome through Microsoft's Playwright Extension. [Both ways explained](skills/browser-sense/references/logins.md)
+The Playwright Extension lets your agent open tabs in your own Chrome, where you are already signed in. An agent that works there acts as you, so tell it what it may send, buy or delete.
 
-An agent that works in a signed-in browser acts as you. Tell it what it may send, buy or delete.
+Would you rather keep it out? Say "skip" during setup. Your agent then uses a separate browser that knows none of your logins, or one that remembers only the sites you sign in to there. `pw unpair` takes you back to that at any time. [Both ways explained](skills/browser-sense/references/logins.md)
 
 ## What it puts on your Mac
 

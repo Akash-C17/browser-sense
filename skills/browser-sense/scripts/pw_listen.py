@@ -104,7 +104,7 @@ def _debounce(value: str) -> float:
     return _duration(value, allow_zero=True)
 
 
-def _timeout(value: str) -> float | None:
+def timeout(value: str) -> float | None:
     if value.strip().lower() in {"0", "none", "never"}:
         return None
     return _duration(value)
@@ -172,7 +172,7 @@ def parser() -> argparse.ArgumentParser:
 
     wait = actions.add_parser("next", help="wait for the next batch of changes")
     wait.add_argument("name", nargs="?", type=_name, help="listener name; omit for any listener")
-    wait.add_argument("--timeout", type=_timeout, default=600.0, metavar="TIME",
+    wait.add_argument("--timeout", type=timeout, default=600.0, metavar="TIME",
                       help="give up after this long, exit 124 (default: 10m; 0 waits forever)")
     wait.add_argument("--include-self", action="store_true",
                       help="also deliver changes caused by this session's own pw actions")

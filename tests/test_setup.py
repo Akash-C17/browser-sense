@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -245,10 +246,10 @@ class ReportTests(EmptyHome):
             return out.getvalue().split("Next, together with the person")[1]
         command = str(self.bin / "pw")
         fresh = last_lines("standalone")
-        self.assertIn(f"1. Say hello:  {command} open --headed {setup.HELLO_URL}", fresh)
-        self.assertIn("2. Ask:", fresh)
-        self.assertIn(f"3. Finish:     {command} close", fresh)
-        self.assertNotIn("Ask:", last_lines("existing"), "their Chrome is already paired")
+        self.assertRegex(fresh, rf"1\. Connect their Chrome: +{command} pair --install\n")
+        self.assertRegex(fresh, rf"2\. Say hello: +{command} open --headed {re.escape(setup.HELLO_URL)}\n")
+        self.assertRegex(fresh, rf"3\. Finish: +{command} close\n")
+        self.assertNotIn("Connect", last_lines("existing"), "their Chrome is already paired")
 
 
 class PrivatePythonTests(EmptyHome):
@@ -294,6 +295,57 @@ class PairingTests(EmptyHome):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("shopping", result.stdout + result.stderr)
         self.assertFalse(pw.chrome_token_file().exists())
+
+
+class InstallExtensionTests(EmptyHome):
+    """`pw pair --install`: the person clicks and copies, and the command notices it by itself."""
+
+    def pair(self, changes, tokens, *args):
+        """`changes` is how the clipboard's counter moves; `tokens` says which copies hold a token."""
+        counts, copies, opened, out = iter(changes), iter(tokens), [], io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.multiple(
+                setup, _clipboard_change=mock.Mock(side_effect=lambda seen, seconds: next(counts)),
+                _save_token=mock.Mock(side_effect=lambda *_, **__: 0 if next(copies) else 1)), \
+                mock.patch.object(setup.subprocess, "run", side_effect=lambda command, **_: opened.append(command)
+                                  or subprocess.CompletedProcess(command, 0)):
+            code = setup.pair(["--install", *args], pw.chrome_token_file())
+        self.assertRaises(StopIteration, next, copies)
+        return code, out.getvalue(), opened
+
+    def test_it_waits_through_other_copies_until_the_token_comes(self):
+        code, out, opened = self.pair(["7", "8", "9"], [False, False, True])
+        self.assertEqual(code, 0)
+        self.assertEqual(opened, [["/usr/bin/open", "-a", "Google Chrome", setup.EXTENSION_URL]])
+        self.assertLess(out.index("Add to Chrome"), out.index("Copy the token"))
+        self.assertIn("From now on `pw open` uses your own Chrome", out)
+
+    def test_a_token_that_is_already_copied_is_enough(self):
+        code, out, opened = self.pair(["7"], [True])
+        self.assertEqual((code, opened), (0, []))
+        self.assertNotIn("Add to Chrome", out)
+
+    def test_no_copy_in_time_is_an_answer_and_can_be_continued(self):
+        code, out, _ = self.pair(["7", "7"], [False], "--timeout", "1s")
+        self.assertEqual(code, 124)
+        self.assertIn("again", out)
+        self.assertNotIn("uses your own Chrome", out)
+        with mock.patch.object(pw, "_main", return_value=124), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(pw.main(["pair", "--install"]), 124)
+        self.assertEqual(err.getvalue(), "", "a wait that runs out is not a failure to diagnose")
+
+    @unittest.skipUnless(sys.platform == "darwin", "the clipboard helper is part of macOS")
+    def test_a_real_copy_is_noticed(self):
+        """On a clipboard of its own, so the one of whoever runs the tests is neither read nor changed."""
+        name = f"browser-sense-test-{os.getpid()}"
+        board = f"$.NSPasteboard.pasteboardWithName('{name}')"
+        copy = f"ObjC.import('AppKit'); {board}.clearContents; {board}.setStringForType($('x'), 'public.utf8-plain-text')"
+        script = setup.CLIPBOARD_JS.replace("$.NSPasteboard.generalPasteboard", board)
+        self.assertNotEqual(script, setup.CLIPBOARD_JS)
+        with mock.patch.object(setup, "CLIPBOARD_JS", script):
+            before = setup._clipboard_change("", 0)
+            self.assertEqual(setup._clipboard_change(before, 0.2), before)
+            subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", copy], check=True, capture_output=True)
+            self.assertNotEqual(setup._clipboard_change(before, 5), before)
 
 
 class VideoTests(EmptyHome):

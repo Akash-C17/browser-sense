@@ -24,8 +24,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Callable
+
+import pw_listen as listen
 
 SCRIPTS = Path(__file__).resolve().parent
 ADAPTER = SCRIPTS / "pw.py"
@@ -38,6 +41,7 @@ MINIMUM_NODE = 18
 PILLOW = "Pillow>=10,<13"
 DOWNLOAD_SECONDS = 300
 CHECK_SECONDS = 60
+PAIR_SECONDS = 600
 CHECK_SESSION = "setup-check"
 # The self-test must not claim its session for one conversation: the next one repeats it.
 IDENTITY = (
@@ -431,16 +435,54 @@ def setup(
         print("\nReady. " + (
             "It uses your own Chrome, which is already paired."
             if mode == "existing"
-            else "It uses a separate browser and does not touch your own Chrome."
+            else "Until their own Chrome is connected, it uses a separate browser without any logins."
         ))
-        steps = [f"Say hello:  {command} open --headed {HELLO_URL}"]
+        steps = [f"Say hello:             {command} open --headed {HELLO_URL}", f"Finish:                {command} close"]
         if mode != "existing":
-            steps.append('Ask:        "Will I need sites where you are signed in?"')
-        steps.append(f"Finish:     {command} close")
+            steps.insert(0, f"Connect their Chrome:  {command} pair --install")
         print("\nNext, together with the person. references/setup.md says how, from step 2 on:")
         for number, step in enumerate(steps, 1):
             print(f"  {number}. {step}")
     return 0
+
+
+# Asks macOS how often the clipboard has changed, which does not reveal what is on it.
+CLIPBOARD_JS = """
+ObjC.import('AppKit');
+function run([seen, seconds]) {
+  const board = $.NSPasteboard.generalPasteboard, end = Date.now() + Number(seconds) * 1000;
+  while (String(board.changeCount) === seen && Date.now() < end) delay(0.4);
+  return String(board.changeCount);
+}
+"""
+
+
+def _clipboard_change(seen: str, seconds: float) -> str:
+    """Wait until something new is copied, and return the clipboard's new change count."""
+    result = subprocess.run(
+        ["/usr/bin/osascript", "-l", "JavaScript", "-e", CLIPBOARD_JS, seen, f"{seconds:.1f}"],
+        text=True, capture_output=True, check=False,
+    )
+    if result.returncode:
+        raise OSError("the clipboard could not be watched")
+    return result.stdout.strip()
+
+
+def _save_token(*options: str, quiet: bool = False) -> int:
+    helper = str(SCRIPTS / "save_extension_token_from_clipboard.sh")
+    return subprocess.run(["/bin/sh", helper, "chrome", *options], check=False, capture_output=quiet).returncode
+
+
+def _wait_for_token(seen: str, seconds: float | None) -> int:
+    """Look at the clipboard only when the person has just copied something."""
+    deadline = time.monotonic() + (24 * 3600 if seconds is None else seconds)
+    while True:
+        change = _clipboard_change(seen, max(deadline - time.monotonic(), 0))
+        if change == seen:
+            return listen.EXIT_TIMEOUT
+        seen = change
+        if _save_token(quiet=True) == 0:
+            return 0
 
 
 def pair(raw_args: list[str], token_file: Path) -> int:
@@ -450,25 +492,39 @@ def pair(raw_args: list[str], token_file: Path) -> int:
     )
     parser.add_argument(
         "--install", action="store_true",
-        help="open the Playwright Extension's Chrome Web Store page in your Chrome",
+        help="open the Playwright Extension's page in your Chrome, and wait until its token is copied",
+    )
+    parser.add_argument(
+        "--timeout", type=listen.timeout, default=PAIR_SECONDS, metavar="TIME",
+        help="how long --install waits (default 10m)",
     )
     parser.add_argument("--stdin", action="store_true", help="read the token from standard input, not the clipboard")
     options = parser.parse_args(raw_args)
     if options.install:
-        result = subprocess.run(["/usr/bin/open", "-a", "Google Chrome", EXTENSION_URL], check=False)
-        if result.returncode:
-            print(f"Open this page in Chrome: {EXTENSION_URL}")
-        print("1. Click \"Add to Chrome\".")
-        print("2. Click the Playwright Extension's icon in the toolbar (it may be under the puzzle piece).")
-        print("3. Copy the token on the page that opens. Then run `pw pair`.")
+        code = _install_and_wait(options.timeout)
+    else:
+        code = _save_token(*(["--stdin"] if options.stdin else []))
+    if code == 0:
+        print(f"Saved in {token_file}, readable only by you. From now on `pw open` uses your own Chrome.")
+        print("If this session has a separate browser open, run `pw close` first.")
+    return code
+
+
+def _install_and_wait(seconds: float | None) -> int:
+    seen = _clipboard_change("", 0)
+    if _save_token(quiet=True) == 0:  # copied before this command ran, or while an earlier one was stopped
         return 0
-    helper = [str(SCRIPTS / "save_extension_token_from_clipboard.sh"), "chrome"]
-    result = subprocess.run(["/bin/sh", *helper, *(["--stdin"] if options.stdin else [])], check=False)
+    result = subprocess.run(["/usr/bin/open", "-a", "Google Chrome", EXTENSION_URL], check=False)
     if result.returncode:
-        return result.returncode
-    print(f"Paired. The token is in {token_file}, readable only by you.")
-    print("Close any browser this session has open (`pw close`), then `pw open <url>` opens a tab in your Chrome.")
-    return 0
+        print(f"Open this page in Chrome: {EXTENSION_URL}")
+    print("1. Click \"Add to Chrome\".")
+    print("2. Click the Playwright Extension's icon in the toolbar. It may be under the puzzle piece.")
+    print("3. Copy the token on the page that opens. Do not paste it anywhere.")
+    print("Waiting until it is copied...", flush=True)
+    code = _wait_for_token(seen, seconds)
+    if code:
+        print("No token was copied in time. Run the same command again to go on waiting.")
+    return code
 
 
 def unpair(raw_args: list[str], token_file: Path) -> int:

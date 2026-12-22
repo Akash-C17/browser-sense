@@ -1497,8 +1497,8 @@ Ears:
   pw listen list | stop <name|--all>
 
 Your own Chrome:
-  pw pair --install      open the Playwright Extension's store page
-  pw pair                save the token you copied, and use your Chrome from now on
+  pw pair --install      add the Playwright Extension; notices the token once you copy it
+  pw pair                save a token that is already on the clipboard
   pw unpair              go back to a separate browser
 
 When something fails:
@@ -1718,8 +1718,9 @@ def main(argv: list[str] | None = None) -> int:
             code = 130
         raise
     finally:
-        # A listener timing out or being lost is an answer, not a browser failure.
-        expected = _command(cleaned) == "listen" and code in {listen.EXIT_LOST, listen.EXIT_TIMEOUT}
+        # A wait that runs out, or a listener that is lost, is an answer and not a browser failure.
+        expected = (_command(cleaned) == "listen" and code in {listen.EXIT_LOST, listen.EXIT_TIMEOUT}
+                    or _command(cleaned) == "pair" and code == listen.EXIT_TIMEOUT)
         call.finish(0 if expected else code)
         diagnostics.ACTIVE.reset(token)
         if (code and not expected) or call.record['state'] == 'reported_error':

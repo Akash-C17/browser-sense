@@ -178,8 +178,8 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
       </div>
       <ol class="next">
         <li><b>It gets ready</b><span>Your agent installs what is missing and tests everything. That takes about a minute.</span></li>
+        <li><b>You connect your Chrome</b><span>Add Microsoft's Playwright Extension and copy its token. Your agent opens the page and notices the copy.</span></li>
         <li><b>You say hello</b><span>A page opens. Write something there, and your agent wakes up and answers you.</span></li>
-        <li><b>You choose</b><span>It asks if you need sites where you are signed in. If not, you are done.</span></li>
       </ol>
       <p>You need a Mac, Google Chrome and Node.js 18 or newer. If something is missing, your agent will tell you.</p>
     </div>
@@ -189,7 +189,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
     <div class="wrap">
       <h2>Good to know</h2>
       <dl>
-        <div><dt>Does it use my logins?</dt><dd>Not unless you want it to. It starts with a separate browser that knows nothing about you. When a task needs a login, you sign in there once, or you connect your own Chrome.</dd></div>
+        <div><dt>Does it use my logins?</dt><dd>Yes, once you have connected your Chrome. It works there in tabs of its own. If you would rather not, say “skip” during setup, and it uses a separate browser that knows nothing about you.</dd></div>
         <div><dt>What does it put on my Mac?</dt><dd>About 80 MB in your own folders: Microsoft's Playwright CLI, a video encoder and a picture library. No admin rights, and nothing keeps running in the background. <a href="https://github.com/Veer376/browser-sense/blob/main/skills/browser-sense/references/setup.md#remove-it">How to remove it</a></dd></div>
         <div><dt>What does it send?</dt><dd>Nothing. The skills installer counts installs without knowing who you are, and you can switch that off.</dd></div>
         <div><dt>Is this not just Playwright?</dt><dd>It is built on Playwright CLI, and every one of its commands still works. browser-sense adds the setup, the listening, the pictures of movement, and a separate session for each conversation.</dd></div>

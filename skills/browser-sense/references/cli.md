@@ -13,7 +13,7 @@
 | `pw observe [target]` | Timed frames on one contact sheet. See [seeing.md](seeing.md). |
 | `pw video start [file.webm]`, `pw video stop` | Records the page. See [seeing.md](seeing.md). |
 | `pw listen start`, `next`, `list`, `stop` | Wakes you when the page changes. See [listening.md](listening.md). |
-| `pw pair`, `pw unpair` | Connects or forgets the person's own Chrome. See [logins.md](logins.md). |
+| `pw pair --install`, `pw unpair` | Connects or forgets the person's own Chrome. See [logins.md](logins.md). |
 | `pw diagnose [--failures] [--limit 10] [--json]` | Your recent commands: how long each took and why it failed. |
 
 ## Used most from Playwright CLI

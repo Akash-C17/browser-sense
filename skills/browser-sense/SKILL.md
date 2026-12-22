@@ -9,17 +9,17 @@ One command, `pw`, drives a real Chrome browser. It gives you hands (click and t
 
 ## Before you start
 
-- **First use:** follow [references/setup.md](references/setup.md). It is one command and about a minute.
+- **First use:** follow [references/setup.md](references/setup.md) with the person. It takes about three minutes.
 - **`pw: command not found`:** write `~/.local/bin/pw` instead. If `pw` belongs to another program, this skill is `~/.local/bin/browser-sense`. If neither exists, run setup.
 - **Codex:** run every `pw` command outside the sandbox (request escalated permissions). The sandbox blocks the network, `~/.local` and Chrome.
 - **Sessions:** in Claude Code and Codex, each conversation gets its own browser session automatically. If you are a subagent, or `pw` reports no session identity, add the same `--session=<name>` to every command.
 
 ## Which browser
 
-- **Default:** a separate browser. It has none of the person's logins and forgets everything when it closes. Add `--headed` to `pw open` when the person should see its window.
-- **A site that needs a login:** read [references/logins.md](references/logins.md). Either a separate browser that remembers, or the person's own Chrome once they have paired it.
+- **The person's own Chrome**, once they have connected it (setup asks them). They are signed in there, and you work in tabs of your own.
+- **A separate browser** until then, and whenever you ask for a certain screen (`--mobile` or `--device`). It has none of their logins and forgets everything when it closes. Add `--headed` to `pw open` when the person should see its window. For one task, `PW_BROWSER_MODE=standalone` in front of each command also gives you this one.
 
-`pw doctor` says which one is in use. Never switch to the person's own Chrome without asking them.
+`pw doctor` says which one is in use. A site needs a login, and their Chrome is not connected? Read [references/logins.md](references/logins.md). Never connect their Chrome without asking them.
 
 ## Hands
 

@@ -1,52 +1,42 @@
 # Sites that need a login
 
-The browser `pw open` starts by default forgets everything when it closes. When a task needs a site the person is signed in to, there are two ways. **Ask** which one they want.
+There are two browsers that know a login:
 
-| | A separate browser that remembers | The person's own Chrome |
+| | The person's own Chrome | A separate browser that remembers |
 |---|---|---|
-| Signed in to | only the sites they sign in to in that window | everything they already use |
-| Preparation | none | Microsoft's Playwright Extension, once: two clicks and a copy |
-| Good for | WhatsApp Web, dashboards, most sites | Google accounts, which often refuse sign-in in automated browsers |
+| Signed in to | everything they already use | only the sites they sign in to in that window |
+| Preparation | Microsoft's Playwright Extension, once: two clicks and a copy | none |
+| Good for | nearly everything, also Google accounts, which often refuse a sign-in in automated browsers | keeping your work apart from their own tabs and accounts |
 
-Whichever they choose, the person types their own passwords and codes. You never do.
+If setup connected their Chrome, `pw open` already uses it and there is nothing to do. `pw doctor` says which browser is in use. If theirs is not connected, **ask** which of the two they want.
 
-## A separate browser that remembers
-
-```bash
-pw open --headed --profile ~/.local/share/browser-sense/profile https://web.whatsapp.com
-```
-
-Ask the person to sign in in that window, and wait until they say it is done. Every later `pw open` with the same `--profile` is still signed in, in any conversation, with or without `--headed`.
-
-Only one conversation can have that folder open at a time. Run `pw close` when you are finished. To make the browser forget, close it and delete the folder.
+Whichever it is, the person types their own passwords and codes. You never do.
 
 ## The person's own Chrome
 
 Microsoft's **Playwright Extension** connects `pw` to their Chrome. You get the tabs you open and any tab they hand to you, in a tab group of your own.
 
-1. Tell the person what this gives you, and **ask** whether to go ahead.
-2. Open the extension's page in their Chrome:
+1. Tell the person what this gives you, and **ask** whether to go ahead. Tell them the three things they will do:
+   - click **Add to Chrome**
+   - click the extension's icon in the toolbar (it may be under the puzzle piece)
+   - copy the token on the page that opens, without pasting it into the chat
+2. Open the extension's page in their Chrome. The command waits up to 10 minutes until the token is copied, so run it in the background, or in the foreground with a shorter `--timeout`:
 
    ```bash
    pw pair --install
    ```
 
-3. Ask them to do this, then say "done":
-   - click **Add to Chrome**
-   - click the Playwright Extension's icon in the toolbar (it may be under the puzzle piece)
-   - copy the token on the page that opens, without pasting it into the chat
-4. Save the token from the clipboard, and connect:
+3. Connect:
 
    ```bash
-   pw pair
    pw close
    pw open https://example.com
    pw snapshot
    ```
 
-`pw pair` reads the clipboard once, checks that it holds a token, and saves it in `~/.config/playwright-extension/chrome.env`, readable only by the person. Never print it or ask for it in the chat.
+While it waits, `pw pair --install` checks each thing that is copied. It keeps only the token, in `~/.config/playwright-extension/chrome.env`, readable only by the person. If the token is already on the clipboard, `pw pair` saves it without opening anything. Never print the token or ask for it in the chat.
 
-From then on `pw open` uses their Chrome, in every conversation. To use the separate browser for one task, put `PW_BROWSER_MODE=standalone` in front of each command. `pw unpair` deletes the token and goes back to the separate browser for good.
+From then on `pw open` uses their Chrome, in every conversation. To use a separate browser for one task, put `PW_BROWSER_MODE=standalone` in front of each command. `pw unpair` deletes the token and goes back to a separate browser for good.
 
 ### If it does not connect
 
@@ -61,3 +51,15 @@ From then on `pw open` uses their Chrome, in every conversation. To use the sepa
 - Work only in the tabs you opened or were given.
 - Leave the active tab and window alone.
 - Run `pw close` when the task is finished.
+
+## A separate browser that remembers
+
+The separate browser forgets everything when it closes, unless you give it a folder:
+
+```bash
+pw open --headed --profile ~/.local/share/browser-sense/profile https://web.whatsapp.com
+```
+
+Ask the person to sign in in that window, and wait until they say it is done. Every later `pw open` with the same `--profile` is still signed in, in any conversation, with or without `--headed`.
+
+Only one conversation can have that folder open at a time. Run `pw close` when you are finished. To make the browser forget, close it and delete the folder.
