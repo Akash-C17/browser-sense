@@ -223,10 +223,10 @@ class OwnChromeE2E(unittest.TestCase):
     def test_the_person_writes_on_while_a_new_page_comes(self):
         self.ok("open", self.live.base + "/guide.html")
         self.live.opened = True
-        self.person("await openBox(); await press('Escape')")
-        self.ok("eval", "() => { setTimeout(() => { location.href = '/guide.html?next'; }, 1200); return 1; }")
         told = "One more thing, please take the window seat and not the aisle"
-        self.person(f"await openBox(); await write('{told}', 40); await press('Enter')")
+        # The new page comes once they are writing, however slow this machine is.
+        self.person("await openBox(); await page.evaluate(() => { setTimeout(() => { location.href = '/guide.html?next'; }, 1200); });"
+                    f" await write('{told}', 40); await press('Enter')")
         self.assertIn("?next", self.ok("eval", "() => location.href"))
         self.assertEqual(self.page()["keys"], "", "a letter of the person went into the new page")
         # The letter that is under way when the old page dies can be lost. The others cannot.
