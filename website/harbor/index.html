@@ -33,8 +33,9 @@
   }
   footer { padding-block: 14px 16px; color: #a6a8ae; font-size: 14px; line-height: 22px; }
   @media (max-width: 860px), (max-aspect-ratio: 11/10) {
-    .harbor { min-height: 780px; }
-    #tower { height: auto; width: max(min(100vw, 520px), 62vw); right: max(-27vw, -140px); }
+    /* The boats stay on the screen, so the land takes only the room below the words. */
+    .harbor { --tall: max(620px, 100svh); min-height: var(--tall); }
+    #tower { height: auto; width: min(max(min(100vw, 520px), 62vw), (var(--tall) - 335px) * 0.906); translate: 27% 0; }
   }
   @media (max-width: 860px) { .top { padding-block: 14px; } }
 </style>

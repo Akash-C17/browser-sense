@@ -381,7 +381,9 @@
 
   // ---- Time ----
   let clock = 0, last = 0, begun = 0, running = 0;
-  let sharp = 2, slow = 0;  // A slow computer gets fewer pixels instead of fewer pictures.
+  // A slow computer gets fewer pixels instead of fewer pictures. Some browsers draw only 30 pictures
+  // a second to save power. Fewer pixels change nothing there, so they get all of them back.
+  let sharp = 2, slow = 0, pace = 16, before = Infinity;
   const step = passed => {
     clock += passed;
     const since = clock - begun;
@@ -410,9 +412,11 @@
   };
   const run = now => {
     running = requestAnimationFrame(run);
+    pace = mix(pace, now - last, 0.1);
     slow = max(0, slow + (now - last > 26 ? 1 : -1));
-    if (slow > 45 && sharp > 1) {
-      [slow, sharp] = [0, sharp - 0.5];
+    if (slow > 45 && sharp > 1 && before) {
+      const helped = pace < before * 0.85;
+      [slow, sharp, before] = helped ? [0, sharp - 0.5, pace] : [0, 2, 0];
       measure();
     }
     step(min(0.05, (now - last) / 1000));
@@ -521,6 +525,7 @@
     lost.there = -1;
     if (calm) still();
     window.play?.('heard');
+    harbor.scrollIntoView({ block: 'end', behavior: calm ? 'auto' : 'smooth' });  // On a small screen the water can be further down.
     say('It heard you', `Boat number ${known.toLocaleString('en')} is on its way in. You didn't have to tell this page.`);
     star.textContent = 'Thank you';
     setTimeout(() => say(found(), 'One of them is yours.'), 9000);
