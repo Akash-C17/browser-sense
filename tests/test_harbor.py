@@ -32,6 +32,13 @@ class HarborTests(unittest.TestCase):
         names = re.findall(r'\bid="([^"]+)"', picture)
         self.assertEqual(len(names), len(set(names)), "the land and the sea must not share a name")
 
+    def test_a_click_on_the_picture_opens_the_live_harbor(self):
+        site = "https://veer376.github.io/browser-sense"
+        self.assertIn(f'<a href="{site}/harbor/"><img src="{site}/harbor.svg"', (ROOT / "README.md").read_text(encoding="utf-8"))
+        page = ROOT / "website/harbor/index.html"
+        for target in re.findall(r'(?:src|href)="(?!https:)([^"#]+)', page.read_text(encoding="utf-8")):
+            self.assertTrue((page.parent / target).exists(), f"missing: {target}")
+
     def test_the_same_stars_draw_the_same_picture(self):
         self.assertEqual(harbor.harbor(7), harbor.harbor(7))
 
