@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,7 @@ class OpenTests(PrivateState):
         with mock.patch.object(pw, "_session_is_open", return_value=running), \
                 mock.patch.object(pw, "run_visible", return_value=done) as visible, \
                 mock.patch.object(pw, "run_upstream", return_value=done) as attach, \
+                mock.patch.object(pw, "_save_sign_in"), \
                 mock.patch.object(pw.listen, "live_listeners", return_value=list(listening)), \
                 contextlib.redirect_stderr(io.StringIO()) as errors, contextlib.redirect_stdout(io.StringIO()):
             code = pw.managed_open(["open", *args], "one", {"PW_BROWSER_MODE": mode})
@@ -127,19 +129,22 @@ class OpenTests(PrivateState):
             self.assertEqual(pw.main(["--session=work", "open", "u"]), 0, "the name is free again")
 
 
-    def test_a_sign_in_is_written_down_only_for_a_windows_browser_with_its_own_folder(self):
-        for windows, options, saved in ((True, {"--profile": "p"}, True), (True, {"--persistent": None}, True),
-                                        (True, {"--headed": None}, False), (True, None, False),
-                                        (False, {"--profile": "p"}, False)):
-            with self.subTest(windows=windows, options=options), \
-                    mock.patch.object(pw.system, "WINDOWS", windows), \
+    def test_a_sign_in_is_written_down_only_for_a_browser_with_its_own_folder(self):
+        for options, saved in (({"--profile": "p"}, True), ({"--persistent": None}, True), ({"--headed": None}, False), (None, False)):
+            with self.subTest(options=options), \
                     mock.patch.object(pw, "_opened_with", return_value=None if options is None else {"options": options}), \
                     mock.patch.object(pw, "_run_generated_code", return_value=subprocess.CompletedProcess([], 1)) as run:
                 pw._save_sign_in("work", {})
                 self.assertEqual(run.called, saved)
 
+    def test_asking_for_our_browsers_does_not_watch_everybody_elses(self):
+        for args, own in ((["list", "--json"], True), (["list", "--all"], False), (["snapshot"], False)):
+            with self.subTest(args=args), mock.patch.object(pw.subprocess, "run") as run:
+                pw.run_upstream(args, "work", {"PW_PLAYWRIGHT_CLI": shlex.quote(sys.executable)}, capture=True)
+                self.assertEqual("PWTEST_SERVER_REGISTRY" in run.call_args.kwargs["env"], own)
+
     def test_closing_waits_until_chrome_has_written_the_sign_in_down(self):
-        place = self.root / "profile/Default/Network"
+        place = self.root / "profile/Default" / ("Network" if pw.system.WINDOWS else "")
         place.mkdir(parents=True)
         cookies, journal = place / "Cookies", place / "Cookies-journal"
         cookies.write_text("old")
@@ -147,8 +152,7 @@ class OpenTests(PrivateState):
         os.utime(cookies, (1, 1))
         steps = [lambda: journal.write_text("writing"), lambda: cookies.write_text("new"), lambda: journal.write_text("")]
         done = subprocess.CompletedProcess([], 0)
-        with mock.patch.object(pw.system, "WINDOWS", True), \
-                mock.patch.object(pw, "_opened_with", return_value={"options": {"--profile": str(self.root / "profile")}}), \
+        with mock.patch.object(pw, "_opened_with", return_value={"options": {"--profile": str(self.root / "profile")}}), \
                 mock.patch.object(pw, "_run_generated_code", return_value=done), \
                 mock.patch.object(pw.time, "sleep", side_effect=lambda _: steps.pop(0)()):
             pw._save_sign_in("work", {})

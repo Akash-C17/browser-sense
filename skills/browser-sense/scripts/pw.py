@@ -339,6 +339,10 @@ def run_upstream(
     timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     command = [*_cli_base(env), *_with_session(args, session)]
+    if _command(args) == "list" and "--all" not in args:
+        # Upstream also watches a folder with every browser of every program, and on Linux it sometimes
+        # waits there forever. Only `--all` prints those browsers, so show it an empty folder.
+        env = {**env, "PWTEST_SERVER_REGISTRY": str(_lock_root() / "no-servers")}
     if session is not None:
         env = dict(env)
         env["PW_SESSION_LABEL"] = session
@@ -795,8 +799,8 @@ SAVE_COOKIES = """async page => {
 
 
 def _cookies_written(folder: str | None) -> int | None:
-    """When Chrome last finished writing its cookies on Windows, or None while it is writing."""
-    place = Path(folder or "", "Default", "Network")
+    """When Chrome last finished writing its cookies, or None while it is writing."""
+    place = Path(folder or "", "Default", "Network" if system.WINDOWS else "")
     try:
         return None if (place / "Cookies-journal").stat().st_size else (place / "Cookies").stat().st_mtime_ns
     except OSError:
@@ -804,10 +808,10 @@ def _cookies_written(folder: str | None) -> int | None:
 
 
 def _save_sign_in(session: str, env: dict[str, str]) -> None:
-    """Call it before a browser with a folder of its own closes. On Windows, Chrome quits without
-    writing its last cookies down, so somebody who has just signed in would have to do it again."""
+    """Call it before a browser with a folder of its own closes. Chrome can quit without writing its
+    last cookies down, on Windows often, so somebody who has just signed in would have to do it again."""
     options = (_opened_with(session) or {}).get("options") or {}
-    if not system.WINDOWS or not {"--profile", "--persistent"} & set(options):
+    if not {"--profile", "--persistent"} & set(options):
         return
     folder = options.get("--profile")
     before = _cookies_written(folder)
