@@ -154,7 +154,7 @@ class ListenE2E(unittest.TestCase):
         self.start("#messages", "--name", "inbox", "--on", "added")
         self.page("() => window.incoming('Are you free at 6?')")
         code, event = self.next("inbox")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 0, event)
         self.assertEqual((event["status"], event["kind"], event["tag"], event["role"]),
                          ("event", "added", "li", "row"))
         self.assertTrue(event["text"].startswith("Are you free at 6?"))
@@ -464,7 +464,7 @@ class ListenE2E(unittest.TestCase):
         other = self.live.base + "/listen-csp.html"
         for command in (["open", other], ["goto", other], ["open", other, "--mobile"]):
             result = self.live.run(*command)
-            self.assertEqual(result.returncode, 2, command)
+            self.assertEqual(result.returncode, 2, (command, result.stdout, result.stderr, self.listen("list")))
             self.assertIn("listening to this page (inbox)", result.stderr)
         self.page("() => window.incoming('still here')")
         self.assertEqual(self.next("inbox")[0], 0)

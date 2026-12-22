@@ -307,6 +307,18 @@ class NextTests(unittest.TestCase):
         self.assertEqual((code, event["key"]), (0, "id-1"))
         self.assertEqual([item["key"] for item in event["items"]], ["id-1", "id-2"])
 
+    def test_a_failed_last_look_is_repeated_before_saying_nothing_happened(self):
+        active_registry(self.root, "inbox")
+        item = {"seq": 1, "kind": "added", "text": "just in time", "at": 1_000}
+
+        def until_the_time_is_over(_calls):
+            end = time.monotonic() + 0.002
+            while time.monotonic() < end:
+                pass
+        fake = FakeBridge(self.root, [self.failure("busy"), self.items_reply(item)], after_call=until_the_time_is_over)
+        code, lines, _ = run_main(["next", "--timeout", "1ms"], fake.bridge)
+        self.assertEqual((code, lines[-1].get("text")), (0, "just in time"))
+
     def test_timeout_exits_124(self):
         active_registry(self.root, "inbox")
         fake = FakeBridge(self.root, [], default={"status": "idle"})
@@ -382,6 +394,31 @@ class NextTests(unittest.TestCase):
         reply["reattached"] = 2
         code, lines, _ = run_main(["next"], FakeBridge(self.root, [reply]).bridge)
         self.assertEqual((code, lines[-1]["reattached"]), (0, 2))
+
+
+class LiveListenersTests(unittest.TestCase):
+    """`pw open` and `pw goto` ask this before they leave a page."""
+
+    def ask(self, reply, any_tab=False, **options):
+        with tempfile.TemporaryDirectory() as directory:
+            active_registry(Path(directory), "inbox", "status")
+            return listen.live_listeners(FakeBridge(Path(directory), [reply], **options).bridge, any_tab)
+
+    def test_only_the_ones_that_work_count(self):
+        found = [{"name": "inbox", "instance": "inst-inbox", "tab": 0, "health": "ok"},
+                 {"name": "status", "instance": "from-another-time", "tab": 0, "health": "ok"}]
+        reply = {"status": "ok", "current": 0, "listeners": found}
+        self.assertEqual(self.ask(reply), ["inbox"])
+        self.assertEqual(self.ask(dict(reply, current=1)), [], "it listens in another tab")
+        self.assertEqual(self.ask(dict(reply, current=1), any_tab=True), ["inbox"])
+        self.assertEqual(self.ask(dict(reply, listeners=[dict(found[0], health="lost")])), [])
+
+    def test_a_page_that_cannot_be_asked_keeps_them(self):
+        both = ["inbox", "status"]
+        self.assertEqual(self.ask({"status": "ok", "current": 0, "listeners": [], "unsure": True}), both)
+        failed = SimpleNamespace(returncode=1, stdout="", stderr="busy")
+        self.assertEqual(self.ask(failed), both)
+        self.assertEqual(self.ask(failed, open_answers=[False]), [], "a closed browser listens to nothing")
 
 
 class ReplyParsingTests(unittest.TestCase):

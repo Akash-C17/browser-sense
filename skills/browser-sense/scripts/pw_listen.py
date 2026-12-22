@@ -1059,8 +1059,9 @@ def _next(options: argparse.Namespace, bridge: Bridge) -> int:
     failures = 0
     rounds = 0
     while True:
-        # Checked first so every path back to the top honours --timeout.
-        if rounds and deadline is not None and time.monotonic() >= deadline:
+        # Checked first so every path back to the top honours --timeout. "Nothing happened" is
+        # only true after a look that worked, so a failed one is repeated first.
+        if rounds and not failures and deadline is not None and time.monotonic() >= deadline:
             _emit({
                 "status": "timeout",
                 "listener": options.name,
@@ -1178,14 +1179,20 @@ def _list(bridge: Bridge) -> int:
 
 
 def live_listeners(bridge: Bridge, any_tab: bool) -> list[str]:
-    """Names of the listeners that work right now, in the current tab or in any. Call it under the session lock."""
+    """Names of the listeners that work right now, in the current tab or in any. Call it under the session lock.
+
+    A page that cannot be asked keeps its listeners: ending one by mistake loses what it heard.
+    """
     registry = load_registry(bridge.root, bridge.session)
-    if not _expectations(registry, None):
+    started = sorted(item["name"] for item in _expectations(registry, None))
+    if not started:
         return []
     try:
         reply = _call(bridge, list_code())
     except ListenError:
-        return []
+        return started if bridge.is_open() else []
+    if reply.get("unsure"):
+        return started
     return sorted(item["name"] for item in reply.get("listeners", [])
                   if item.get("instance") == registry.get(item.get("name"), {}).get("instance")
                   and item.get("health") != "lost" and (any_tab or item.get("tab") == reply.get("current")))

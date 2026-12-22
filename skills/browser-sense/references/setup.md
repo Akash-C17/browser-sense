@@ -49,7 +49,7 @@ Then run this. It opens the page in their Chrome, waits until the token is copie
 
 It waits up to 10 minutes. Run it as a background command if your harness wakes you when a background command exits (Claude Code does). Otherwise run it in the foreground with a `--timeout` your harness allows, and run it again if it ends with exit code 124.
 
-- **It ends with "Saved in …":** their Chrome is connected. Go on to step 3.
+- **It ends with exit code 0:** their Chrome is connected, and `pw doctor` calls it "your own Chrome". Go on to step 3.
 - **They say "skip":** stop the command and go on to step 3. Everything works in a separate browser too. [logins.md](logins.md) says how to use logins there, and how to connect their Chrome later.
 
 ## 3. Say hello in the browser, together
