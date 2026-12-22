@@ -23,7 +23,7 @@
   .theirs input::placeholder { color: inherit; opacity: 0.72; }
   label { font-size: 15px; font-weight: 500; }
   .field { display: grid; gap: 6px; }
-  .after { text-align: center; }
+  .after { text-align: center; scroll-margin-bottom: 20px; }
   footer { padding: 0 20px 24px; text-align: center; font-size: 15px; }
   [hidden] { display: none !important; }
 </style>
@@ -127,6 +127,7 @@
       el('lead').textContent = `It woke up, read your message and answered in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
       el('after').hidden = false;
       el('after').innerHTML = 'Now ask it for something real. If you like it, <a href="https://github.com/Veer376/browser-sense" target="_blank" rel="noopener">a star helps other people find it</a>.';
+      el('after').scrollIntoView({ block: 'end', behavior: 'smooth' });
     }
   });
 }

@@ -38,7 +38,7 @@ const CHAT_CSS = `
 .past{min-height:0;margin:0 -16px -18px;padding:18px 16px 28px;display:flex;flex-direction:column-reverse;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-webkit-mask-image:linear-gradient(#0000,#000 18px)}
 .talk{list-style:none;display:flex;flex-direction:column;gap:6px}
 .talk li{max-width:88%;padding:8px 13px;border-radius:16px;overflow-wrap:anywhere;white-space:pre-wrap;box-shadow:0 0 0 1px rgb(255 255 255/.1),0 5px 16px rgb(0 0 0/.22);animation:rise .32s cubic-bezier(.2,.8,.3,1) both;cursor:text}
-.talk .agent{align-self:flex-end;background:#ffd95a;color:#111214;border-bottom-right-radius:5px;cursor:pointer}
+.talk .agent{align-self:flex-end;background:#ffd95a;box-shadow:0 0 0 1px rgb(17 18 20/.18),0 5px 16px rgb(0 0 0/.22);color:#111214;border-bottom-right-radius:5px;cursor:pointer}
 .open .talk .agent,.intro .talk .agent,.melts .talk .agent{align-self:flex-start;border-bottom-right-radius:16px;border-bottom-left-radius:5px;cursor:text}
 .talk .person{align-self:flex-end;display:flex;align-items:flex-end;gap:9px;padding-right:10px;background:#111214;border-bottom-right-radius:5px}
 .tick{flex:none;width:17px;height:15px;color:rgb(255 255 255/.5);transition:color .3s}
