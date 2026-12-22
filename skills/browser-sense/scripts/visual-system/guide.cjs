@@ -242,9 +242,7 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
   // Is this the agent's next key? If both press the same one, it does not matter who gets which.
   const pressed = ({key = '', code = ''}) => {
     if (act !== 'keys' || !keys) return act === 'keys';
-    const next = keys[0]?.toLowerCase();
-    const found = !!next && (next === key.toLowerCase() || next === code.toLowerCase()
-      || next === 'controlormeta' && /^(Control|Meta)$/.test(key));
+    const found = keys.length > 0 && (keys[0] === key || keys[0] === code);
     if (found) keys.shift();
     return found;
   };

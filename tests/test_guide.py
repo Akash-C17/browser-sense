@@ -180,7 +180,7 @@ const guide = createGuide(folder);
 function browserPage(context) {
   const heard = [], listeners = {}, passed = [];
   const page = {browserContext: context, on: (name, call) => listeners[name] = call, screenshotter: {_preparePageForScreenshot: async () => 'prepared'},
-    mouse: {_buttons: new Set()}, keyboard: {_pressedKeys: new Set()}};
+    mouse: {_buttons: new Set()}, keyboard: {_pressedKeys: new Set(), _keyDescriptionForString: key => ({code: `the ${key} key`})}};
   const tab = {};
   const session = {_page: page, _onBindingCalled: event => passed.push(event.name), _client: {send: async (method, params) => {
     const message = method === 'Runtime.evaluate' ? JSON.parse(params.expression.slice(8, -1)) : method;
@@ -289,8 +289,8 @@ for (const method of ['keyboardType', 'keyboardPress', 'fill', 'press', 'type'])
 }
 // The page hears which keys are the agent's, so that it can tell them from the person's.
 for (const [method, params, keys] of [
-  ['keyboardType', {text: 'Hé+\n'}, ['H', '+', 'Enter']], ['press', {key: 'Control++'}, ['Control', '+']],
-  ['keyboardDown', {key: 'Shift'}, ['Shift']], ['fill', {value: ''}, ['Delete']], ['fill', {value: 'x'}, []],
+  ['keyboardType', {text: 'Hé+\n'}, ['H', '+', 'Enter']], ['press', {key: 'Control++'}, ['the Control key', 'the + key']],
+  ['keyboardDown', {key: 'Shift'}, ['the Shift key']], ['fill', {value: ''}, ['Delete']], ['fill', {value: 'x'}, []],
 ]) {
   await listener.onBeforeInputAction({metadata: {id: 2, method, params}}, target);
   assert.deepEqual(tab.last('keys'), keys, method);

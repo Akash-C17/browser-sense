@@ -334,10 +334,16 @@ class ListenE2E(unittest.TestCase):
         self.assertEqual(code, 124, event)
 
     def test_messages_written_while_the_agent_answers_are_not_mistaken_for_its_own(self):
+        self.answer_while_they_write("On it, one moment.")
+
+    def test_messages_written_while_the_agent_types_a_long_answer_are_not_lost(self):
+        self.answer_while_they_write("On it, one moment. I will look at every step of it and tell you what I find. " * 6)
+
+    def answer_while_they_write(self, answer: str) -> None:
         self.page("() => window.incoming('Open my site')")
         self.keyed("chat", "--new-at", "end", "--debounce", "1s")
         self.page("() => window.interrupt('the checkout page', 'on a phone please')")
-        self.ok("replace", "#draft", "On it, one moment.", "--submit")
+        self.ok("replace", "#draft", answer, "--submit")
         code, event = self.next("chat")
         self.assertEqual(code, 0, event)
         texts = [item["text"].split(" 10:42")[0] for item in event.get("items", [event])]

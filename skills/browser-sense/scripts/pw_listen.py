@@ -301,8 +301,13 @@ INSTALL_JS = r"""
         if (event.type !== 'input') return;
         const field = event.composedPath ? event.composedPath()[0] : event.target;
         if (!field || ['password', 'file', 'checkbox', 'radio'].includes(field.type)) return;
-        const typed = words(typeof field.value === 'string' ? field.value : field.isContentEditable ? field.innerText : '');
-        if (typed.size) state.said.push({ at, words: typed, sentAt: 0 });
+        const text = typeof field.value === 'string' ? field.value : field.isContentEditable ? field.innerText : '';
+        const typed = words(text);
+        if (!typed.size) return;
+        // Letter by letter, but one text. A long one takes seconds, and others write meanwhile.
+        const last = state.said[state.said.length - 1];
+        if (last && !last.sentAt && last.field === field && text.startsWith(last.text)) Object.assign(last, { text, words: typed });
+        else state.said.push({ at, field, text, words: typed, sentAt: 0 });
         if (state.said.length > 50) state.said.shift();
       };
       for (const type of ['pointerdown', 'pointerup', 'mousemove', 'mousedown', 'click', 'keydown', 'keyup', 'input',
