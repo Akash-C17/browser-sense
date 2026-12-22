@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>browser-sense: hands, eyes and ears for your coding agent</title>
-<meta name="description" content="A skill for Claude Code and Codex. Paste one prompt, and your agent gets a real browser it can click in, watch and listen to.">
+<title>browser-sense: give your agent ears</title>
+<meta name="description" content="Stop telling your coding agent “done”. It hears what happens in the browser and carries on. A skill for Claude Code and Codex.">
 <link rel="canonical" href="https://veer376.github.io/browser-sense/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://veer376.github.io/browser-sense/">
-<meta property="og:title" content="Give your agent hands, eyes and ears">
-<meta property="og:description" content="A skill for Claude Code and Codex. Paste one prompt, and your agent gets a real browser it can click in, watch and listen to.">
+<meta property="og:title" content="Give your agent ears">
+<meta property="og:description" content="Stop telling your coding agent “done”. It hears what happens in the browser and carries on. A skill for Claude Code and Codex.">
 <meta property="og:image" content="https://veer376.github.io/browser-sense/media/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -30,12 +30,26 @@
   .words small { font-size: 15px; }
   .stage { display: grid; gap: 22px; align-content: end; min-height: 380px; }
   .perch { width: clamp(150px, 19vw, 250px); aspect-ratio: 1; justify-self: center; margin-bottom: 8px; }
-  .stage .thread { min-height: 48px; }
+  .stage .thread { min-height: 100px; }
   #agent {
     position: absolute; left: 0; top: 0; width: 240px; height: 240px; transform-origin: 0 0; pointer-events: none;
     --rim: 3.4px; transition: transform 0.75s cubic-bezier(0.5, 0, 0.15, 1);
   }
-  #status { min-height: 3.1em; font-size: 15px; text-align: center; text-wrap: balance; }
+  h1 { font-size: clamp(46px, 7.4vw, 96px); max-width: 6.2em; }
+  .words p + p { margin-top: -10px; }
+  /* The light around a page your agent works in. */
+  .sky::after {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.4s;
+    box-shadow: inset 0 0 90px -18px #ffab1f, inset 0 0 26px -4px #ffd95a99; animation: breathe 5s ease-in-out infinite;
+  }
+  .sky[data-state="day"]::after { opacity: 0; animation: none; }
+  @keyframes breathe { 50% { opacity: 0.55; } }
+  .sky .thread .agent { background: #2a2b30; color: #f7f7f5; transition: background 0.3s 0.12s; }
+  .sky[data-state="day"] .thread .agent { background: #111214; }
+  .ticks { display: inline-block; width: 21px; height: 13px; margin-left: 10px; vertical-align: -1px; stroke: #8b8d93; }
+  .ticks path + path { opacity: 0; }
+  .read .ticks { stroke: #e08600; }
+  .read .ticks path + path { opacity: 1; }
   .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   section { padding-block: clamp(72px, 10vw, 136px); }
@@ -93,6 +107,7 @@
   @media (max-width: 560px) {
     .film.wide { display: none; }
     .film.tall { display: block; }
+    .sky::after { box-shadow: inset 0 0 54px -14px #ffab1f, inset 0 0 18px -4px #ffd95a99; }
     .launch .button { position: static; margin-top: 14px; background: var(--ink); color: var(--paper); }
   }
 </style>
@@ -106,57 +121,28 @@
   </div>
   <div class="hero wrap">
     <div class="words">
-      <h1>Give your agent hands, eyes and ears</h1>
-      <p>A skill for Claude Code and Codex. You paste one prompt, and your agent gets a real browser it can click in, watch and listen to.</p>
+      <h1>Give your agent ears</h1>
+      <p>Stop typing “done”. When somebody replies, a build finishes or you sign in, your agent hears it in the browser and carries on.</p>
+      <p>Want a say? Write to it right there in the page. It reads that before its next click.</p>
       <a class="button" id="first" href="#setup" data-copy>Copy the prompt</a>
-      <small>Free and open source. Works on Mac, Windows and Linux.</small>
+      <small>For Claude Code and Codex. Free and open source. Works on Mac, Windows and Linux.</small>
     </div>
     <div class="stage">
       <div class="perch" id="perch"></div>
-      <ul class="thread" id="thread" aria-label="What you wrote"></ul>
+      <ul class="thread" id="thread" aria-label="You and the agent" aria-live="polite">
+        <li class="agent">I'm asleep. Write something, and I'll hear it.</li>
+      </ul>
       <form class="say" id="wake">
         <label class="hidden" for="message">Write something, and it will hear you</label>
-        <input id="message" name="message" autocomplete="off" maxlength="120" placeholder="Write something">
+        <input id="message" name="message" autocomplete="off" maxlength="120" placeholder="Tell your agent...">
         <button>Send</button>
       </form>
-      <p id="status" role="status">It is listening. It is not checking this page.</p>
     </div>
   </div>
   <sense-cursor id="agent" data-pw-state="listen"></sense-cursor>
 </header>
 
 <main>
-  <section>
-    <div class="wrap sense">
-      <div class="intro">
-        <h2>Hands to get things done</h2>
-        <p>Your agent clicks, types, fills in forms and uploads files in a real Chrome. You can follow its cursor: light runs through it on every click, and it wags its tail when something fails.</p>
-      </div>
-      <figure>
-        <video class="film" width="1280" height="720" poster="media/seats.jpg" muted loop playsinline controls preload="metadata" aria-label="An agent's cursor picks two seats, types a name and presses Hold seats.">
-          <source src="media/seats.mp4" type="video/mp4">
-        </video>
-        <figcaption>An agent holding two seats. It filmed this itself, and I cut the pauses.</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="dark">
-    <div class="wrap sense">
-      <div class="intro">
-        <h2>Eyes that notice movement</h2>
-        <p>A screenshot shows one moment. Here your agent pressed a button and got the next two seconds as one picture. That is how it sees an animation, a loading state, or a message that comes and goes.</p>
-      </div>
-      <figure>
-        <picture class="sheet">
-          <source media="(max-width: 640px)" srcset="media/contact-sheet-phone.png" width="780" height="848">
-          <img src="media/contact-sheet.png" width="1560" height="424" loading="lazy" alt="Eight frames of a phone-sized page, a quarter of a second apart. The cursor presses Hold seats, a yellow message drops in, and by the fifth frame it is gone.">
-        </picture>
-        <figcaption>A quarter of a second between frames. The yellow message was on screen for less than a second.</figcaption>
-      </figure>
-    </div>
-  </section>
-
   <section>
     <div class="wrap sense">
       <div class="intro">
@@ -200,6 +186,37 @@
           <source src="media/note-phone.mp4" type="video/mp4">
         </video>
         <figcaption>Real commands in a real browser, with the pauses cut.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap sense">
+      <div class="intro">
+        <h2>Hands to get things done</h2>
+        <p>Your agent clicks, types, fills in forms and uploads files in a real Chrome. You can follow its cursor: light runs through it on every click, and it wags its tail when something fails.</p>
+      </div>
+      <figure>
+        <video class="film" width="1280" height="720" poster="media/seats.jpg" muted loop playsinline controls preload="metadata" aria-label="An agent's cursor picks two seats, types a name and presses Hold seats.">
+          <source src="media/seats.mp4" type="video/mp4">
+        </video>
+        <figcaption>An agent holding two seats. It filmed this itself, and I cut the pauses.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="dark">
+    <div class="wrap sense">
+      <div class="intro">
+        <h2>Eyes that notice movement</h2>
+        <p>A screenshot shows one moment. Here your agent pressed a button and got the next two seconds as one picture. That is how it sees an animation, a loading state, or a message that comes and goes.</p>
+      </div>
+      <figure>
+        <picture class="sheet">
+          <source media="(max-width: 640px)" srcset="media/contact-sheet-phone.png" width="780" height="848">
+          <img src="media/contact-sheet.png" width="1560" height="424" loading="lazy" alt="Eight frames of a phone-sized page, a quarter of a second apart. The cursor presses Hold seats, a yellow message drops in, and by the fifth frame it is gone.">
+        </picture>
+        <figcaption>A quarter of a second between frames. The yellow message was on screen for less than a second.</figcaption>
       </figure>
     </div>
   </section>
@@ -274,34 +291,44 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
   document.fonts.ready.then(place);
 
   // The ears, for real: nothing here checks the list. The browser reports the change.
+  const thread = el('thread');
+  const say = (who, text) => {
+    const line = document.createElement('li');
+    line.className = who;
+    line.textContent = text;
+    if (who === 'you') line.insertAdjacentHTML('beforeend', '<svg class="ticks" viewBox="0 0 21 13" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 7l4 4L14 1.8"/><path d="M9.5 10.2l.8.8L19 1.8"/></svg>');
+    return line;
+  };
   let since = performance.now();
   let night;
   const ears = new MutationObserver(async changes => {
-    const line = changes.flatMap(change => [...change.addedNodes]).pop();
+    const line = changes.flatMap(change => [...change.addedNodes]).find(node => node.className === 'you');
     if (!line) return;
     const waited = Math.round((performance.now() - since) / 1000);
     since = performance.now();
     clearTimeout(night);
+    await new Promise(done => setTimeout(done, 450));
+    line.classList.add('read');
     const { x, y } = spot();
     sky.style.setProperty('--from-x', `${x}px`);
     sky.style.setProperty('--from-y', `${y}px`);
     sky.dataset.state = 'day';
-    el('status').textContent = waited > 1
-      ? `It heard you. It waited ${waited} seconds and looked 0 times.`
-      : 'It heard you, without looking.';
     play('heard');
     await agent.play('heard');
+    if (line.isConnected) line.after(say('agent', waited > 1
+      ? `I heard you. I slept for ${waited} seconds and looked 0 times.` : 'I heard you, without looking.'));
     if (target === el('perch')) await glide(el('first'));
     play('click');
     await agent.play('click', 800);
+    clearTimeout(night);
     night = setTimeout(async () => {
       sky.dataset.state = 'night';
-      el('status').textContent = 'It is listening. It is not checking this page.';
+      thread.replaceChildren(say('agent', "Asleep again. Write something, and I'll hear it."));
       since = performance.now();
       await glide(el('perch'));
     }, 14000);
   });
-  ears.observe(el('thread'), { childList: true });
+  ears.observe(thread, { childList: true });
 
   el('wake').addEventListener('submit', event => {
     event.preventDefault();
@@ -312,9 +339,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
     }
     el('message').value = '';
     play('send');
-    const line = document.createElement('li');
-    line.textContent = text;
-    el('thread').replaceChildren(line);
+    thread.replaceChildren(say('you', text));
   });
 
   for (const button of document.querySelectorAll('[data-copy]')) {

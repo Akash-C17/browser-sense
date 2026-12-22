@@ -2,7 +2,7 @@
 
 <h1 align="center">browser-sense</h1>
 
-<p align="center">Hands, eyes and ears for your coding agent's browser.</p>
+<p align="center">Give your agent ears. Stop telling it “done”.</p>
 
 <p align="center">
   <a href="https://veer376.github.io/browser-sense/#film"><img src="website/media/film.gif" width="400" alt="The film. You sign up on a page, and your agent carries on by itself. Before, you had to tell it. It ends with: Give your agent ears."></a>
@@ -12,10 +12,10 @@
 
 A skill for Claude Code and Codex, on Mac, Windows and Linux. You paste one prompt, and your agent gets a real Chrome it can use.
 
-- **Hands.** It clicks, types, fills in forms and uploads files.
-- **Eyes.** It takes screenshots, records video, and turns a few seconds of motion into one picture it can read.
 - **Ears.** It hears when something on the page changes, and then acts. In Claude Code it sleeps until that happens.
 - **You can step in.** Write to it in a small chat in the page, and it reads that before its next click.
+- **Hands.** It clicks, types, fills in forms and uploads files.
+- **Eyes.** It takes screenshots, records video, and turns a few seconds of motion into one picture it can read.
 
 ## Set it up
 
