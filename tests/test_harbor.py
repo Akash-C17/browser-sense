@@ -12,11 +12,15 @@ import harbor
 
 class HarborTests(unittest.TestCase):
     def boats(self, picture):
-        return len(re.findall(r'class="rock"[^>]*><use href="#bright"/>', picture))
+        return picture.count('<g class="boat"')
 
     def test_every_star_is_a_boat(self):
         for stars in (0, 1, 4, 30):
             self.assertEqual(stars, self.boats(harbor.harbor(stars)))
+
+    def test_one_more_boat_is_always_waiting(self):
+        for stars in (0, 4, 300):
+            self.assertEqual(1, harbor.harbor(stars).count('<g class="next"'))
 
     def test_a_big_fleet_still_fits_and_says_the_real_number(self):
         picture = harbor.harbor(12345)
@@ -28,7 +32,7 @@ class HarborTests(unittest.TestCase):
         picture = harbor.harbor(4)
         ElementTree.fromstring(picture)
         self.assertNotIn("<script", picture)
-        self.assertNotRegex(picture, r'(href|src)="(?!#)|url\((?!#)', "GitHub loads nothing from outside a picture")
+        self.assertNotRegex(picture, r'(href|src)="(?!#|data:image/png)|url\((?!#)', "GitHub loads nothing from outside a picture")
         names = re.findall(r'\bid="([^"]+)"', picture)
         self.assertEqual(len(names), len(set(names)), "the land and the sea must not share a name")
 
