@@ -5,10 +5,10 @@
 <p align="center">Hands, eyes and ears for your coding agent's browser.</p>
 
 <p align="center">
-  <a href="https://veer376.github.io/browser-sense/">
-    <img src="website/media/seats.gif" width="760" alt="An agent's cursor picks two seats on a web page, types a name and presses Hold seats.">
-  </a>
+  <a href="https://veer376.github.io/browser-sense/#film"><img src="website/media/film.gif" width="400" alt="The film. You sign up on a page, and your agent carries on by itself. Before, you had to tell it. It ends with: Give your agent ears."></a>
+  <a href="#step-in-while-it-works"><img src="website/media/note.gif" width="400" alt="Your agent has picked two seats in the middle. You open a small chat in the corner of the page and write &quot;Not those. Back row, please&quot;. The agent answers there, lets go of the two seats and takes two in the back row."></a>
 </p>
+<p align="center"><sub>Left: it hears you sign up (<a href="https://veer376.github.io/browser-sense/#film">watch with sound</a>). Right: you step in while it works.</sub></p>
 
 A skill for Claude Code and Codex, on a Mac for now. You paste one prompt, and your agent gets a real Chrome it can use.
 
@@ -55,8 +55,6 @@ pw listen next inbox --timeout 30m
 `listen next` stays quiet until something changes. Then it prints what changed and exits. That wakes Claude Code up, so it can sleep in the meantime. In Codex the command waits until there is news. Changes that happen while your agent is busy wait in line, and your agent's own clicks do not count. [How listening works](skills/browser-sense/references/listening.md)
 
 ## Step in while it works
-
-![Your agent has picked two seats in the middle. You open a small chat in the corner of the page and write "Not those. Back row, please". The agent answers there, lets go of the two seats and takes two in the back row.](website/media/note.gif)
 
 The page your agent works in has a gold light around it and a small button in the corner. Press it and write. Your note comes first: the click your agent was about to make does not happen, and it decides again.
 

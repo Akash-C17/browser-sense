@@ -49,6 +49,9 @@
   .dark figcaption { color: #a6a8ae; }
   .dark .film { border-color: transparent; }
   .film.tall { display: none; }
+  .launch { position: relative; }
+  .launch .button { position: absolute; top: 16px; right: 16px; min-height: 44px; padding: 0 18px; gap: 8px; background: #fff; color: #111214; font-size: 15px; }
+  .launch .button[hidden] { display: none; }
   .sheet { display: block; border-radius: 14px; background: #fff; padding: 14px 10px 0; }
   .sheet img { width: 100%; }
 
@@ -90,6 +93,7 @@
   @media (max-width: 560px) {
     .film.wide { display: none; }
     .film.tall { display: block; }
+    .launch .button { position: static; margin-top: 14px; background: var(--ink); color: var(--paper); }
   }
 </style>
 </head>
@@ -159,6 +163,15 @@
         <h2>Ears that let it sleep</h2>
         <p>Agents usually wait by looking again and again, and every look costs tokens. browser-sense leaves a small listener in the page instead. Your agent stops working, and the change itself wakes it up. That is Claude Code. In Codex the command waits instead.</p>
       </div>
+      <figure class="launch" id="film">
+        <video class="film wide" width="1600" height="900" poster="media/film.jpg" muted loop playsinline controls preload="none" aria-label="The film. You sign up on a page, and your agent carries on by itself. Before, you had to tell it. It ends with: Give your agent ears.">
+          <source src="media/film.mp4" type="video/mp4">
+        </video>
+        <video class="film tall" width="864" height="1080" poster="media/film-phone.jpg" muted loop playsinline controls preload="none" aria-label="The film. You sign up on a page, and your agent carries on by itself. Before, you had to tell it. It ends with: Give your agent ears.">
+          <source src="media/film-phone.mp4" type="video/mp4">
+        </video>
+        <button class="button" id="aloud"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5v5h3l4 3.3V4.2l-4 3.3zM13.5 7.3a4 4 0 0 1 0 5.4M15.8 5a7.2 7.2 0 0 1 0 10"/></svg>Play with sound</button>
+      </figure>
       <figure class="waits">
         <div class="wait">
           <p><b>Looking every 30 seconds</b><span>20 looks</span></p>
@@ -230,6 +243,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
 </footer>
 
 <script src="cursor.js"></script>
+<script src="sound.js"></script>
 <script>
 {
   const el = id => document.getElementById(id);
@@ -275,8 +289,10 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
     el('status').textContent = waited > 1
       ? `It heard you. It waited ${waited} seconds and looked 0 times.`
       : 'It heard you, without looking.';
+    play('heard');
     await agent.play('heard');
     if (target === el('perch')) await glide(el('first'));
+    play('click');
     await agent.play('click', 800);
     night = setTimeout(async () => {
       sky.dataset.state = 'night';
@@ -295,6 +311,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
       return el('message').focus();
     }
     el('message').value = '';
+    play('send');
     const line = document.createElement('li');
     line.textContent = text;
     el('thread').replaceChildren(line);
@@ -308,7 +325,7 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
         button.textContent = 'Copied. Now paste it into your agent';
       } catch {
         getSelection().selectAllChildren(el('prompt'));
-        button.textContent = 'Selected. Press Command C';
+        button.textContent = 'Selected. Now copy it';
       }
       setTimeout(() => { button.textContent = label; }, 4000);
     });
@@ -320,6 +337,15 @@ Then follow ~/.agents/skills/browser-sense/references/setup.md</pre>
     for (const { target, isIntersecting } of seen) isIntersecting ? target.play().catch(() => {}) : target.pause();
   }, { threshold: 0.4 });
   if (!calm) for (const film of document.querySelectorAll('.film')) films.observe(film);
+
+  // The film runs without a sound, until you want to hear it.
+  el('aloud').addEventListener('click', () => {
+    const film = [...document.querySelectorAll('.launch video')].find(one => one.offsetWidth);
+    Object.assign(film, { muted: false, loop: false, currentTime: 0 });
+    film.play();
+    el('aloud').hidden = true;
+    film.addEventListener('ended', () => { el('aloud').hidden = false; }, { once: true });
+  });
 }
 </script>
 </body>

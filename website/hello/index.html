@@ -61,6 +61,7 @@
   <footer>Everything you write stays in this browser window and with your own agent.</footer>
 </div>
 <script src="../cursor.js"></script>
+<script src="../sound.js"></script>
 <script>
 {
   const el = id => document.getElementById(id);
@@ -100,6 +101,7 @@
     line.dataset.id = `${who}-${++count}`;
     line.textContent = text;
     el('thread').append(line);
+    play(who === 'you' ? 'send' : 'heard');
     hear();
   };
 
