@@ -5,10 +5,10 @@
 <p align="center">Give your agent ears. Stop telling it “done”.</p>
 
 <p align="center">
-  <a href="https://veer376.github.io/browser-sense/#film"><img src="website/media/film.gif" width="400" alt="The film. You sign up on a page, and your agent carries on by itself. Before, you had to tell it. It ends with: Give your agent ears."></a>
+  <a href="https://veer376.github.io/browser-sense/#film"><img src="website/media/short.gif" width="400" alt="Before: you sign up on a page, and then you tell your agent &quot;Done, I signed up&quot;. Now: you sign up, and your agent is already back at work."></a>
   <a href="#step-in-while-it-works"><img src="website/media/note.gif" width="400" alt="Your agent has picked two seats in the middle. You open a small chat in the corner of the page and write &quot;Not those. Back row, please&quot;. The agent answers there, lets go of the two seats and takes two in the back row."></a>
 </p>
-<p align="center"><sub>Left: it hears you sign up (<a href="https://veer376.github.io/browser-sense/#film">watch with sound</a>). Right: you step in while it works.</sub></p>
+<p align="center"><sub>Left: it hears you sign up (<a href="https://veer376.github.io/browser-sense/#film">watch the whole film</a>). Right: you step in while it works.</sub></p>
 
 A skill for Claude Code, Codex and Antigravity, on Mac, Windows and Linux. You paste one prompt, and your agent gets a real Chrome it can use.
 
@@ -99,6 +99,15 @@ It is built on [Playwright CLI](https://github.com/microsoft/playwright-cli) fro
 - a chat in the page where you can step in
 - a separate session for each conversation, so two agents do not fight over one browser
 - a cursor you can follow: light runs through it on every click, and it wags its tail when something fails
+
+How it differs from what you may already have:
+
+| | How it waits |
+|---|---|
+| [agent-browser](https://agent-browser.dev/commands#wait), [Playwright MCP](https://github.com/microsoft/playwright-mcp) | For something you name first, such as a text. browser-sense also tells your agent about things nobody named. |
+| [Claude in Chrome](https://code.claude.com/docs/en/chrome) | It works in your own Chrome too. Its page says nothing about waiting for a change. |
+| [Monitor](https://code.claude.com/docs/en/tools-reference) in Claude Code | It watches logs, files, scripts and sockets, up to 30 minutes at a time. For a web page you would write the script yourself. |
+| [Channels](https://code.claude.com/docs/en/channels) in Claude Code | They bring in messages from Telegram, Discord and iMessage. browser-sense hears any page, without a plugin for it. |
 
 ## Help and ideas
 
