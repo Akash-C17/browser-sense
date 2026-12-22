@@ -22,7 +22,7 @@ A skill for Claude Code, Codex and Antigravity, on Mac, Windows and Linux. You p
 Paste this into Claude Code, Codex or Antigravity:
 
 ```text
-Install the browser-sense skill for yourself and set it up with me. Run:
+Install the browser-sense skill for yourself and set it up with me. Run this outside your sandbox:
 npx -y skills add Veer376/browser-sense -g -y
 Then follow ~/.agents/skills/browser-sense/references/setup.md
 Keep it short: show me only its step cards, one at a time.

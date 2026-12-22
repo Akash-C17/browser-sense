@@ -59,6 +59,8 @@ Show this card **before** you run the command, because they may not see what it 
 >
 > A page from Microsoft is opening: the Playwright Extension. With it, I can use the sites you are signed in to.
 >
+> This is only for websites. It doesn't change what I may do on your computer. `pw unpair` undoes it.
+>
 > 👉 **Do this:**
 >
 > 1. Click **Add to Chrome**
@@ -73,7 +75,7 @@ Then run this. It opens the page in their Chrome, waits until the token is copie
 ~/.local/bin/pw pair --install
 ```
 
-It waits up to 10 minutes. Run it as a background command if your harness wakes you when a background command exits (Claude Code and Antigravity do). Otherwise run it in the foreground with a `--timeout` your harness allows, and run it again if it ends with exit code 124.
+It waits up to 10 minutes. Run it as a background command if your harness wakes you when a background command exits (Claude Code and Antigravity do). Otherwise run it in the foreground with a `--timeout` your harness allows, and run it again if it says `No token was copied in time`.
 
 - **It ends with exit code 0:** their Chrome is connected, and `pw doctor` calls it "your own Chrome". Go on to step 3.
 - **They say "skip":** stop the command and go on to step 3. Everything works in a separate browser too. [logins.md](logins.md) says how to use logins there, and how to connect their Chrome later.
@@ -106,7 +108,7 @@ When it returns, `text` is what they wrote. Answer it in the page, in one short 
 ~/.local/bin/pw say "Press here to write to me. It works on every page I work in."
 ```
 
-People often write back, so listen once more: `~/.local/bin/pw listen next --timeout 45s`. When a wait times out (exit code 124), say that it works and go on to step 4.
+People often write back, so listen once more: `~/.local/bin/pw listen next --timeout 45s`. When a wait prints `"status": "timeout"`, say that it works and go on to step 4.
 
 If a wait prints `"status": "note"`, they wrote to you there. Their words are in `notes`, and you answer with `pw say`.
 
@@ -141,7 +143,7 @@ Leave out the names they did not ask for. For an agent that is not in this line,
 
 | What you see | What to do |
 |---|---|
-| `ran this command inside its sandbox` | Run the same command outside the sandbox. |
+| `inside its sandbox`, `has no access to`, or `Chrome ended right after it started` | Run the same command outside the sandbox. If you are not allowed to ask for that, only the person can help: show them a card: ⚠️ I may not start Chrome from inside my sandbox. 👉 Allow me to run commands outside it. |
 | `Node.js is missing` or `too old` | **Ask**, then install Node.js 20 or newer (nodejs.org, `brew install node`, or on Windows `winget install OpenJS.NodeJS.LTS`). |
 | `Google Chrome is missing` | **Ask** the person to install it from google.com/chrome. |
 | On a Mac, `python3` opens a window about developer tools | The person clicks Install there and waits for it to finish. |
@@ -149,7 +151,7 @@ Leave out the names they did not ask for. For an agent that is not in this line,
 | On Linux, the clipboard cannot be read | `pw` tries installed readers in order (`wl-paste`, `xclip`, `xsel`) until one succeeds, even if the clipboard is empty. If all fail, check the desktop session. If none is installed, **ask**, then install `xclip`, or `wl-clipboard` on Wayland. |
 | A warning at Contact sheets or Video | Everything else works. Run setup again later to add it. |
 | `Chrome did not connect within 60s` | The extension is not in the Chrome profile they used last. They click into a window of the profile that has it, and you run `pw open` again. |
-| ✗ at Browser | Run `pw diagnose --failures`, fix what it names, and run setup again. |
+| ✗ at Browser | The line says why. `pw diagnose --failures` says more. Fix it and run setup again: until its test passes, `pw doctor` says "Not ready". |
 | `pw: command not found` | Use `~/.local/bin/pw`. |
 
 ## Remove it

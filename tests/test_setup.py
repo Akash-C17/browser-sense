@@ -1,6 +1,7 @@
 """What a brand-new user meets first: identity, browser choice, setup, pairing. No browser needed."""
 
 import contextlib
+import errno
 import importlib.util
 import io
 import json
@@ -150,6 +151,26 @@ class SandboxTests(EmptyHome):
         inside = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", *ask],
                                 env=env, capture_output=True, text=True, check=True)
         self.assertEqual(inside.stdout.strip(), "True")
+
+    def test_a_sandbox_that_does_not_say_it_is_there_is_recognized_by_what_it_blocks(self):
+        folder = self.home / ".local/state/pw-adapter"
+        for number in (errno.EPERM, errno.EACCES, errno.EROFS):
+            problem = OSError(number, os.strerror(number), str(folder))
+            for command in (["setup"], ["--session=x", "open", "https://example.com"]):
+                with self.subTest(number=number, command=command), mock.patch.object(Path, "mkdir", side_effect=problem):
+                    code, _, err = self.run_pw(*command)
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"pw has no access to {folder}", err)
+                    self.assertIn("outside the sandbox", err)
+                    self.assertNotIn("Traceback", err)
+
+    def test_other_problems_with_files_are_not_blamed_on_a_sandbox(self):
+        inside = str(self.home / ".local/state/pw-adapter/x")
+        self.assertTrue(setup.blocked_folder(PermissionError(errno.EACCES, "no", inside)))
+        for problem in (PermissionError(errno.EACCES, "no", str(self.home / "Desktop/x.png")),
+                        OSError(errno.ENOSPC, "disk is full", inside), PermissionError(errno.EACCES, "no")):
+            with self.subTest(problem=problem):
+                self.assertIsNone(setup.blocked_folder(problem))
 
     def test_help_works_anywhere(self):
         code, out, _ = self.run_pw("--help", CODEX_SANDBOX="seatbelt")
@@ -302,6 +323,137 @@ class ReportTests(EmptyHome):
         self.assertRegex(fresh, rf"2\. Say hello: +{command} open --headed {re.escape(setup.HELLO_URL)}\n")
         self.assertRegex(fresh, rf"3\. Finish: +{command} close\n")
         self.assertNotIn("Connect", last_lines("existing"), "their Chrome is already paired")
+
+
+# What `pw open` printed on a Windows computer where Codex's sandbox stopped Chrome, shortened.
+CRASH = """C:\\cli\\node_modules\\playwright-core\\lib\\tools\\cli-client\\session.js:170
+    const rejectWithPid = (reject, message) => reject(new Error(message));
+                                                      ^
+
+Error: Daemon pid=5: Daemon process exited with code 1
+[TargetClosedError2: Target page, context or browser has been closed
+Browser logs:
+
+<launching> chrome.exe --headless
+<launched> pid=7
+[pid=7][err] [1222/190000.000:ERROR:registration_protocol_win.cc:108] TransactNamedPipe: The pipe has been ended. (0x6D)
+[pid=7][err] [1222/190000.001:FATAL:crashpad_client_win.cc:702] crash server failed to launch, self-terminating
+Call log:
+  - [pid=7][err] [1222/190000.001:FATAL:crashpad_client_win.cc:702] crash server failed to launch, self-terminating
+"""
+
+
+class BrowserTestTests(EmptyHome):
+    """Everything can be installed while the browser still does not start. Setup, doctor and diagnose have to say so."""
+
+    def setUp(self):
+        super().setUp()
+        self.really_fetch_cli = setup.fetch_cli
+        ready = {"PW_BROWSER_MODE": "standalone", "PLAYWRIGHT_MCP_EXECUTABLE_PATH": sys.executable}
+        for target, values in (
+            (setup, dict(check_node=mock.Mock(return_value="v22"), fetch_cli=mock.Mock(return_value="0.1.19"),
+                         ensure_pillow=mock.Mock(return_value="ready"), fetch_video_encoder=mock.Mock(return_value="ready"))),
+            (pw, dict(prepared_environment=mock.Mock(return_value=ready), _load_pillow=mock.Mock(return_value=(mock.Mock(), 1, 1, 1)),
+                      _cli_base=mock.Mock(return_value=[sys.executable]))),
+        ):
+            patch = mock.patch.multiple(target, **values)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def setup_with(self, code: int, stderr: str = ""):
+        result = subprocess.CompletedProcess([], code, "", stderr)
+        with mock.patch.object(setup.subprocess, "run", return_value=result), \
+                mock.patch.object(setup.SelfTest, "ears", return_value="woke up"), \
+                mock.patch.object(setup.SelfTest, "eyes", return_value="saw"), \
+                contextlib.nullcontext() if code else mock.patch.object(setup.SelfTest, "hands", return_value="clicked"):
+            return self.run_pw("setup")
+
+    def test_setup_says_what_chrome_said_and_what_to_do(self):
+        code, out, _ = self.setup_with(1, CRASH)
+        self.assertEqual(code, 1)
+        self.assertIn("Chrome said: TransactNamedPipe: The pipe has been ended. (0x6D) / crash server failed to launch", out)
+        self.assertIn("outside the sandbox", out)
+        self.assertIn("the person has to change its permissions", out)
+        self.assertNotIn("session.js:170", out)
+
+    def test_doctor_is_not_ready_until_the_browser_test_passes(self):
+        self.assertIn("Ready", self.setup_and_doctor(0)[1])
+        code, out, err = self.setup_and_doctor(1, CRASH)
+        self.assertEqual(code, 1)
+        self.assertTrue(out.startswith("Not ready."), out)
+        self.assertIn("The browser test of `pw setup` failed on 20", err)
+        self.assertIn("crash server failed to launch", err)
+        report = json.loads(self.run_pw("doctor", "--json")[1])
+        self.assertEqual((report["status"], report["setupDone"]), ("error", False))
+        code, out, _ = self.setup_and_doctor(0)
+        self.assertEqual((code, out.splitlines()[0]), (0, "Ready. Setup is done."))
+
+    def setup_and_doctor(self, *how):
+        self.setup_with(*how)
+        return self.run_pw("doctor")
+
+    def test_diagnose_names_the_browser_that_did_not_start(self):
+        self.setup_with(1, CRASH)
+        _, out, _ = self.run_pw("diagnose", "--failures")
+        self.assertIn("failed setup", out)
+        self.assertIn("open: browser_did_not_start", out)
+        self.assertIn("outside the sandbox", out)
+        self.assertNotIn("TransactNamedPipe", out, "the diary keeps kinds of errors, not their words")
+
+    def test_a_browser_that_takes_playwright_down_with_it_is_recognized(self):
+        """What Codex's stronger sandbox on Windows leaves of the crash."""
+        _, out, _ = self.setup_with(1, "C:\\cli\\session.js:252\n      ^\n\nError: Session closed\n\nNode.js v22.24.0\n")
+        self.assertIn("`pw open` failed. Error: Session closed\n", out)
+        self.assertIn("outside the sandbox", out)
+        self.assertIn("open: browser_did_not_start", self.run_pw("diagnose", "--failures")[1])
+        self.assertEqual(pw.diagnostics.category("Error: Session closed", "click"), "unknown_failure")
+
+    def test_a_folder_that_exists_but_is_closed_to_us_stops_setup_and_doctor(self):
+        self.setup_with(0)
+        lock = self.home / ".local/state/pw-adapter/global.lock"
+        real = Path.open
+
+        def closed(path, *args, **options):
+            if path == lock:
+                raise PermissionError(errno.EACCES, "no", str(path))
+            return real(path, *args, **options)
+        with mock.patch.object(Path, "open", closed):
+            for command, code in (("setup", 2), ("doctor", 1)):
+                with self.subTest(command=command):
+                    result, out, err = self.run_pw(command)
+                    self.assertEqual(result, code)
+                    self.assertIn(f"pw has no access to {lock}", err)
+                    self.assertNotIn("Ready", out)
+                    self.assertNotIn("Hands", out)
+
+    def test_a_playwright_that_does_not_start_is_explained_too(self):
+        crash = "node:internal/modules/cjs/loader:1433\n  throw err;\n  ^\n\nError: Cannot find module 'x.js'\n    at a (b:1)\n"
+        with mock.patch.object(pw.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", crash)):
+            _, _, err = self.run_pw("doctor")
+            with self.assertRaisesRegex(setup.SetupProblem, "Cannot find module 'x.js'$"):
+                self.really_fetch_cli(lambda env: ["playwright-cli"], {})
+        self.assertIn("Error: Playwright CLI does not start. Error: Cannot find module 'x.js'\n", err)
+        self.assertNotIn("throw err", err)
+
+    def test_not_permitted_means_leave_the_sandbox(self):
+        crash = "node:fs:1\n  throw err;\n\nError: EPERM: operation not permitted, lstat 'C:\\Users\\somebody\\AppData'\n"
+        with mock.patch.object(pw.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", crash)):
+            self.assertIn("outside the sandbox", self.run_pw("doctor")[2])
+            with self.assertRaisesRegex(setup.SetupProblem, "EPERM.*\n.*outside the sandbox"):
+                self.really_fetch_cli(lambda env: ["playwright-cli"], {})
+        with self.assertRaisesRegex(setup.SetupProblem, "EACCES\n.*outside the sandbox"):
+            self.really_fetch_cli(mock.Mock(side_effect=RuntimeError("could not be downloaded: npm error code EACCES")), {})
+        self.assertEqual(setup.with_advice("npm error code ECONNREFUSED"), "npm error code ECONNREFUSED")
+
+    def test_the_reason_is_found_in_other_errors_too(self):
+        for output, reason in (
+            ("/a/b/session.js:170\n  code\n   ^\n\nError: Daemon process exited with code 1\n", "Error: Daemon process exited with code 1"),
+            ("Error: Google Chrome is missing.\nDiagnostic: 1\n", "Error: Google Chrome is missing."),
+            ("something else\n", "something else"),
+            ("", "no output"),
+        ):
+            with self.subTest(output=output):
+                self.assertEqual(setup.why(output), reason)
 
 
 class PrivatePythonTests(EmptyHome):

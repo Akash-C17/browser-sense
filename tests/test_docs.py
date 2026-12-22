@@ -74,6 +74,7 @@ class DocsTests(unittest.TestCase):
         website = (ROOT / "website/index.html").read_text(encoding="utf-8")
         self.assertIn(prompt, website)
         self.assertIn("references/setup.md", prompt)
+        self.assertIn("outside your sandbox", prompt, "Codex cannot create ~/.agents inside its own")
 
     def test_help_mentions_every_adapter_command(self):
         text = pw._help()

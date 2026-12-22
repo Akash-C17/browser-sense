@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import http.server
 import importlib.util
 import io
@@ -31,6 +32,7 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
+import pw_diagnostics as diagnostics
 import pw_listen as listen
 import pw_system as system
 
@@ -88,6 +90,24 @@ def sandbox_problem(env: dict[str, str]) -> str | None:
         f"{agent} ran this command inside its sandbox, which blocks Chrome and often the network and ~/.local. "
         f"Run the same command again outside the sandbox ({how})."
     )
+
+
+def blocked_folder(problem: OSError) -> str | None:
+    """A sandbox that does not say it is there still shows: pw has no access to its own folders."""
+    folders = (own_folder(), _failed_test().parent, Path.home() / ".local/bin")
+    path = Path(problem.filename) if isinstance(problem.filename, str) else None
+    if problem.errno not in (errno.EPERM, errno.EACCES, errno.EROFS) or path is None:
+        return None
+    if not any(path == folder or folder in path.parents or path in folder.parents for folder in folders):
+        return None
+    return f"pw has no access to {path}. {diagnostics.LEAVE_THE_SANDBOX}"
+
+
+def check_folder() -> None:
+    """Every command writes here first. Better to stop now than to have each part of setup fail in its own way."""
+    folder = _failed_test().parent
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (folder / "global.lock").open("a").close()
 
 
 def own_folder() -> Path:
@@ -299,6 +319,22 @@ def _typed(name: str, target: Path) -> str:
 # Prerequisites
 
 
+def why(output: str) -> str:
+    """The line that says why. A crash in Node.js starts with where it happened, not with why."""
+    chrome = re.findall(r"^\[pid=\d+\]\[err\] (?:\[[^\]]*\] ?)?(.*\S)", output, re.M)
+    if chrome:
+        return "Chrome said: " + " / ".join(dict.fromkeys(chrome[-2:]))
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    return next((line for line in lines if re.match(r"\w*Error\b.*: ", line)), lines[0] if lines else "no output")
+
+
+def with_advice(problem: str) -> str:
+    """Say what to do when the words of npm or Node.js mean: not allowed."""
+    if re.search(r"\b(EPERM|EACCES|EROFS)\b", problem) and diagnostics.LEAVE_THE_SANDBOX not in problem:
+        return f"{problem}\n    {diagnostics.LEAVE_THE_SANDBOX}"
+    return problem
+
+
 def node_advice() -> str:
     shortcut = (" (or `brew install node`)" if system.MAC
                 else " (or `winget install OpenJS.NodeJS.LTS`)" if system.WINDOWS else "")
@@ -329,11 +365,10 @@ def fetch_cli(cli: Callable[[dict[str, str]], list[str]], env: dict[str, str]) -
     try:
         command = cli(env)  # downloads it
     except RuntimeError as exc:
-        raise SetupProblem(str(exc)) from exc
+        raise SetupProblem(with_advice(str(exc))) from exc
     result = subprocess.run([*command, "--version"], env=env, **system.TEXT, capture_output=True, check=False)
     if result.returncode:
-        lines = [line for line in result.stderr.splitlines() if line.strip()] or ["unknown error"]
-        raise SetupProblem(f"Playwright CLI does not start: {lines[0]}")
+        raise SetupProblem(with_advice(f"Playwright CLI does not start. {why(result.stderr)}"))
     return result.stdout.strip().splitlines()[-1]
 
 
@@ -378,6 +413,20 @@ def _check_page():
         server.server_close()
 
 
+def _failed_test() -> Path:
+    """Only there while the last browser test failed: everything can be installed and Chrome still not start."""
+    return Path.home() / ".local/state/pw-adapter/failed-browser-test.json"
+
+
+def failed_test() -> str | None:
+    """For `pw doctor`."""
+    try:
+        test = json.loads(_failed_test().read_text(encoding="utf-8"))
+        return f"The browser test of `pw setup` failed on {test['at']}. {test['problem']}"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 class SelfTest:
     """Drives this same adapter, in a separate headless browser that is closed afterwards."""
 
@@ -387,16 +436,24 @@ class SelfTest:
         self.video = Path(output) / "check.webm"
 
     def pw(self, *args: str) -> str:
+        started = time.monotonic()
         try:
             result = subprocess.run(
                 [sys.executable, str(ADAPTER), f"--session={CHECK_SESSION}", *args],
                 env=self.env, **system.TEXT, capture_output=True, check=False, timeout=CHECK_SECONDS,
             )
         except subprocess.TimeoutExpired as exc:
+            diagnostics.step(args[0], time.monotonic() - started, error=exc)
             raise SetupProblem(f"`pw {args[0]}` did not answer within {CHECK_SECONDS} s") from exc
         if result.returncode:
-            lines = [line for line in (result.stderr or result.stdout).splitlines() if line.strip()]
-            raise SetupProblem(f"`pw {args[0]}` failed: {lines[0] if lines else 'no output'}")
+            if args[0] != "close":  # one that fails changes nothing for the person
+                # The test has no identity of its own on purpose, so its own diary is one that nobody reads.
+                diagnostics.step(args[0], time.monotonic() - started, result)
+            output = result.stderr or result.stdout
+            problem = f"`pw {args[0]}` failed. {why(output)}"
+            if args[0] == "open" and diagnostics.LEAVE_THE_SANDBOX not in problem:
+                problem += f"\n    {diagnostics.LEAVE_THE_SANDBOX}"
+            raise SetupProblem(problem)
         return result.stdout
 
     def hands(self, url: str, video: bool) -> str:
@@ -481,6 +538,7 @@ def setup(
     if not options.json:
         print("Setting up browser-sense. The first run downloads a few files.\n", flush=True)
     env = environment(source_env)
+    check_folder()
 
     checks = [
         ("Node.js", lambda: check_node(env)),
@@ -530,11 +588,15 @@ def setup(
             report.add("Eyes", "ok", test.eyes(works["Contact sheets"], works["Video"]))
         except SetupProblem as exc:
             report.add("Browser", "problem", str(exc))
+            with contextlib.suppress(OSError):
+                now = time.strftime("%Y-%m-%d %H:%M")
+                system.write_private(_failed_test(), json.dumps({"at": now, "problem": str(exc).splitlines()[0]}))
             report.finish("failed", command=command)
             return 1
         finally:
             test.close()
 
+    _failed_test().unlink(missing_ok=True)
     mode = env["PW_BROWSER_MODE"]
     report.finish("ready", command=command, browser=mode, hello=HELLO_URL)
     if not options.json:

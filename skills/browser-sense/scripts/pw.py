@@ -1398,9 +1398,7 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
             [*cli, "--version"], env=env, **system.TEXT, capture_output=True, check=False
         )
         if version.returncode:
-            errors.append(
-                version.stderr.strip() or "Playwright CLI version check failed."
-            )
+            errors.append(setup.with_advice(f"Playwright CLI does not start. {setup.why(version.stderr)}"))
         else:
             checks["playwrightCliVersion"] = version.stdout.strip()
     except PwError as exc:
@@ -1446,6 +1444,14 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
         if not private:
             warnings.append(str(exc))
     checks["pythonExecutable"] = sys.executable
+
+    try:
+        setup.check_folder()
+    except OSError as exc:
+        errors.append(setup.blocked_folder(exc) or str(exc))
+    failed = setup.failed_test()
+    if failed:
+        errors.append(failed)
 
     launcher = shutil.which("pw")
     checks["launcher"] = launcher
@@ -1743,6 +1749,12 @@ def _main(argv: list[str] | None = None) -> int:
     except PwError as exc:
         diagnostics.note_error(str(exc))
         _eprint(f"Error: {exc}")
+        return 2
+    except OSError as exc:
+        blocked = setup.blocked_folder(exc)
+        if not blocked:
+            raise
+        _eprint(f"Error: {blocked}")
         return 2
 
 

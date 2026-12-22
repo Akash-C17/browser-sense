@@ -19,7 +19,11 @@ state-load state-save cookie-list cookie-get cookie-set cookie-delete cookie-cle
 localstorage-list localstorage-get localstorage-set localstorage-delete localstorage-clear
 sessionstorage-list sessionstorage-get sessionstorage-set sessionstorage-delete sessionstorage-clear
 recording-start recording-stop video-show-actions video-hide-actions pause-at resume step-over'''.split())
+# An agent's sandbox is the usual cause, and not every sandbox says that it is there.
+LEAVE_THE_SANDBOX = ("An agent's sandbox often causes that: run the same command outside the sandbox. If the agent is "
+                     "not allowed to ask for that, the person has to change its permissions.")
 REASONS = [
+    ('browser_did_not_start', r'has been closed\s+Browser logs:|crash server failed to launch|Failed to launch the browser'),
     ('browser_closed', r'Target page, context or browser has been closed|browser context was closed'),
     ('session_not_open', r"browser .* is not open"),
     ('upstream_state_error', r"Cannot read properties of undefined \(reading 'url'\)"),
@@ -36,6 +40,7 @@ REASONS = [
     ('unsupported_cli_build', r'unsupported Playwright CLI build'),
 ]
 HINTS = {
+    'browser_did_not_start': f'Chrome ended right after it started. {LEAVE_THE_SANDBOX}',
     'browser_closed': 'Inspect lifecycle events for debugger detach, tab removal, crash, or socket loss. Keep the same session when reconnecting.',
     'session_not_open': 'Inspect the preceding disconnect and reconnect the same session with pw open.',
     'upstream_state_error': 'The CLI lost its page state. Inspect lifecycle events and capture a fresh snapshot after reconnecting the same session.',
@@ -54,7 +59,9 @@ HINTS = {
 }
 
 
-def category(text):
+def category(text, command=None):
+    if command == 'open' and re.search(r'^Error: Session closed', text, re.M):
+        return 'browser_did_not_start'  # what is left of it when Chrome takes Playwright's own process down with it
     return next((name for name, pattern in REASONS if re.search(pattern, text, re.I)), 'unknown_failure')
 
 
@@ -187,7 +194,7 @@ def step(command, elapsed, result=None, error=None):
         embedded = re.search(r'^### Error\s*\n[^\n]*Error:', stdout, re.M)
         if result.returncode or embedded:
             evidence = (stdout[embedded.start():] if embedded else stdout) + '\n' + stderr
-            item['error'] = category(evidence)
+            item['error'] = category(evidence, command)
             item['embedded_error'] = bool(embedded)
     if error:
         item['error'] = category(str(error))

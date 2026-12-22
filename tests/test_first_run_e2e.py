@@ -117,6 +117,17 @@ class FirstRunE2E(unittest.TestCase):
         self.assertEqual(again["status"], "ready")
         self.assertIn("already there", details["Command"])
 
+    def test_a_chrome_that_ends_at_once_is_explained(self):
+        """Like in the sandbox of an agent. Python does not know Chrome's options, so it ends at once too."""
+        broken = {"PLAYWRIGHT_MCP_EXECUTABLE_PATH": sys.executable}
+        report = json.loads(self.pw("setup", "--json", code=1, **broken).split("\nDiagnostic:")[0])
+        self.assertEqual((report["status"], report["steps"][-1]["name"]), ("failed", "Browser"))
+        self.assertIn("Chrome said: ", report["steps"][-1]["detail"])
+        self.assertIn("outside the sandbox", report["steps"][-1]["detail"])
+        self.assertIn("Not ready.", self.pw("doctor", code=1, **broken))
+        self.assertIn("open: browser_did_not_start", self.pw("diagnose", "--failures", **broken))
+        self.assertIn("outside the sandbox", self.pw("open", "about:blank", code=1, **broken))
+
     def test_the_hello_page_conversation(self):
         page = self.serve(ROOT / "website") + "/hello/"
         self.open("open", page)
