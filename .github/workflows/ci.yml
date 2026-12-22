@@ -115,10 +115,9 @@ jobs:
           node-version: '22'
       - run: npx -y skills add ./ -g -y
       - run: python "$HOME/.agents/skills/browser-sense/scripts/pw.py" setup
-      - run: ~/.local/bin/pw open --headed https://veer376.github.io/browser-sense/hello/
-      - run: ~/.local/bin/pw listen start '#thread' --name hello --on added --key data-id --new-at end
-      - run: ~/.local/bin/pw replace '#agent' "Can you see this?" --submit
-      - run: ~/.local/bin/pw say "Press here to write to me. It works on every page I work in."
+      - run: ~/.local/bin/pw open --headed https://veer376.github.io/browser-sense/setup/
+      - run: ~/.local/bin/pw click '#mark'
+      - run: ~/.local/bin/pw say "Can you see this?"
       - run: ~/.local/bin/pw screenshot --output hello.png
       - run: ~/.local/bin/pw doctor
       - run: ~/.local/bin/pw close

@@ -133,7 +133,7 @@ class FirstRunE2E(unittest.TestCase):
         self.open("open", page)
         visible = "() => ['waiting', 'ready', 'it'].map(id => !document.getElementById(id).hidden).join()"
         self.assertIn("false,true,true", self.pw("--raw", "eval", visible))
-        # The commands references/setup.md tells the agent to run.
+        # Version 1.0.1 and older run these commands during the setup.
         self.pw("listen", "start", "#thread", "--name", "hello", "--on", "added", "--key", "data-id", "--new-at", "end")
         person = ("() => { document.getElementById('human').value = 'are you there?';"
                   " document.getElementById('you').requestSubmit(); }")

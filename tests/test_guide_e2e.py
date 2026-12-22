@@ -6,17 +6,20 @@ browser, and `person.js` plays the person with real mouse and key events.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
 import shlex
 import subprocess
+import threading
 import time
 import unittest
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import support
-from test_listen_e2e import E2E, LiveSession, last_json
+from test_listen_e2e import E2E, LiveSession, QuietHandler, last_json
 
 PERSON = (Path(__file__).parent / "person.js").read_text(encoding="utf-8")
 SKILL = (Path(__file__).parents[1] / "skills/browser-sense/SKILL.md").read_text(encoding="utf-8")
@@ -282,6 +285,29 @@ class GuideE2E(unittest.TestCase):
         self.assertEqual((now["typed"], "open" in now["is"]), ("half a thought", True))
         self.person("await write(', now whole'); await press('Enter')")
         self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], "half a thought, now whole")
+
+    def test_the_setup_page_teaches_the_real_chat(self):
+        """The commands that references/setup.md tells the agent to run."""
+        website = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(
+            QuietHandler, directory=str(Path(__file__).parents[1] / "website")))
+        threading.Thread(target=website.serve_forever, daemon=True).start()
+        self.addCleanup(website.server_close)
+        self.addCleanup(website.shutdown)
+        self.ok("goto", f"http://127.0.0.1:{website.server_port}/setup/")
+        self.assertIn("intro", self.eventually(self.look, "the box did not appear")["is"])
+        time.sleep(7)  # everywhere else the introduction folds itself away
+        self.assertIn("intro", self.look()["is"])
+        shown = "() => ['chrome', 'here', 'nobody', 'there'].filter(id => !document.getElementById(id).hidden).join()"
+        self.assertIn('"here,there"', self.ok("eval", shown))
+
+        self.tell("hi")
+        note = json.loads(self.ok("listen", "next", "--timeout", "20s"))
+        self.assertEqual((note["status"], note["notes"][0]["text"]), ("note", "hi"))
+        self.ok("click", "#mark")
+        self.ok("say", "Hi, I heard you.")
+        self.assertIn('"It heard you"', self.ok("eval", "() => document.getElementById('title').textContent"))
+        self.assertIn('"here"', self.ok("eval", shown))
+        self.eventually(lambda: self.look()["talk"][-1] == ["agent", "Hi, I heard you."], "the answer did not appear")
 
     def test_a_page_in_a_sandbox_has_the_light_and_no_chat(self):
         self.ok("goto", self.page_url + "?sandboxed")

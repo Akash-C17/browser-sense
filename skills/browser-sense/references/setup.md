@@ -57,19 +57,13 @@ Show this card **before** you run the command, because they may not see what it 
 
 > **● ● ○  Step 2 of 3 · Your Chrome**
 >
-> A page from Microsoft is opening: the Playwright Extension. With it, I can use the sites you are signed in to.
+> 👉 **A page is opening in your Chrome. Do the two steps on it.** Then I can use the sites you are signed in to.
 >
 > This is only for websites. It doesn't change what I may do on your computer. `pw unpair` undoes it.
 >
-> 👉 **Do this:**
->
-> 1. Click **Add to Chrome**
-> 2. Click its icon in the toolbar (look under the puzzle piece 🧩)
-> 3. Copy the token. **Don't paste it here**, I'll notice
->
 > Don't want this? Say **skip**. I'll use a separate browser without your logins.
 
-Then run this. It opens the page in their Chrome, waits until the token is copied, and saves it:
+Then run this. It opens a page with the two steps: add the extension, copy its token. It opens the page with the token by itself, waits until the token is copied, and saves it:
 
 ```bash
 ~/.local/bin/pw pair --install
@@ -82,35 +76,32 @@ It waits up to 10 minutes. Run it as a background command if your harness wakes 
 
 ## 3. Say hello in the browser, together
 
-Open the page and listen to it:
+Open this page. It says that you control it, and points at the box where they write to you. The same box is on every page you work in.
 
 ```bash
-~/.local/bin/pw open --headed https://veer376.github.io/browser-sense/hello/
-~/.local/bin/pw listen start '#thread' --name hello --on added --key data-id --new-at end
+~/.local/bin/pw open --headed https://veer376.github.io/browser-sense/setup/
 ```
 
 Show this card:
 
 > **● ● ●  Step 3 of 3 · Say hello**
 >
-> 👉 **Write something in the page that just opened.** I'll hear it.
+> 👉 **Say hi in the box at the bottom right of the page that just opened.** I'll hear it.
 
 Then wait, in the background or in the foreground as in step 2:
 
 ```bash
-~/.local/bin/pw listen next hello --timeout 5m
+~/.local/bin/pw listen next --timeout 5m
 ```
 
-When it returns, `text` is what they wrote. Answer it in the page, in one short sentence of your own. Then show them the button that is on every page you work in:
+When it prints `"status": "note"`, their words are in `notes`. Press the arrow on the page, which turns on the light, and answer in one short sentence of your own:
 
 ```bash
-~/.local/bin/pw replace '#agent' "Your answer" --submit
-~/.local/bin/pw say "Press here to write to me. It works on every page I work in."
+~/.local/bin/pw click '#mark'
+~/.local/bin/pw say "Your answer"
 ```
 
 People often write back, so listen once more: `~/.local/bin/pw listen next --timeout 45s`. When a wait prints `"status": "timeout"`, say that it works and go on to step 4.
-
-If a wait prints `"status": "note"`, they wrote to you there. Their words are in `notes`, and you answer with `pw say`.
 
 ## 4. Finish
 

@@ -10,6 +10,7 @@ import re
 import stat
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -533,11 +534,36 @@ class InstallExtensionTests(EmptyHome):
     def test_it_waits_through_other_copies_until_the_token_comes(self):
         code, out, opened = self.pair(["7", "8", "9"], [False, False, True])
         self.assertEqual(code, 0)
-        self.assertEqual(opened, [setup.EXTENSION_URL])
+        self.assertEqual(opened, [setup.CONNECT_URL])
         self.assertEqual(pw._read_token(pw.chrome_token_file()), TOKEN)
         self.assertNotIn("something private", out)
         self.assertLess(out.index("Add to Chrome"), out.index("Copy the token"))
         self.assertIn("From now on `pw open` uses your own Chrome", out)
+
+    def test_the_page_with_the_token_opens_once_the_extension_is_there(self):
+        copied, opened = threading.Event(), []
+        extension = setup.system.chrome_data() / "Profile 2/Extensions" / setup.EXTENSION
+
+        def add_to_chrome():
+            for version, page in (("0.4.0_0", "status.html"), ("0.7.0_0", "manage.html")):
+                (extension / version).mkdir(parents=True)
+                (extension / version / page).write_text("")
+            os.utime(extension / "0.4.0_0/status.html", (1, 1))  # Chrome keeps the old version for a while
+
+        waits = iter([lambda: None, add_to_chrome])  # nothing yet, and then the person adds it
+        with mock.patch.object(setup.system, "open_in_chrome", side_effect=lambda url: opened.append(url) or True), \
+                mock.patch.object(copied, "wait", side_effect=lambda pause: next(waits)()):
+            setup._show_token_page(copied)
+        self.assertEqual(opened, [f"chrome-extension://{setup.EXTENSION}/manage.html"])
+
+    def test_the_steps_stay_in_front_when_the_extension_was_there_before(self):
+        (setup.system.chrome_data() / "Default/Extensions" / setup.EXTENSION / "0.7.0_0").mkdir(parents=True)
+        (setup.system.chrome_data() / "Default/Extensions" / setup.EXTENSION / "0.7.0_0/manage.html").write_text("")
+        copied, pauses, opened = threading.Event(), [], []
+        with mock.patch.object(setup.system, "open_in_chrome", side_effect=opened.append), \
+                mock.patch.object(copied, "wait", side_effect=lambda pause: pauses.append(pause) or True):
+            setup._show_token_page(copied)
+        self.assertEqual((pauses, opened), ([setup.READING_SECONDS], []), "nothing opens after the token was copied")
 
     def test_a_token_that_is_already_copied_is_enough(self):
         code, out, opened = self.pair(["7"], [True])

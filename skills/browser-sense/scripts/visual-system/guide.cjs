@@ -350,9 +350,11 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
     const sizes = new view.ResizeObserver(size);
     for (const node of [talk, card]) sizes.observe(node);
     fit();
-    // The page of the setup has a field of its own. Two at once would only confuse.
-    if (!intro || document.querySelector('meta[name="browser-sense"][content="hello"]')) return;
+    // The page of the setup points at the box, so there it stays open until they use it.
+    const setup = document.querySelector('meta[name="browser-sense"][content="setup"]');
+    if (!intro && !setup || isOpen()) return;
     is('intro', true);
+    if (setup) return;
     setTimeout(() => {
       if (isNew()) melt('intro');
       if (host.isConnected) tell({type: 'introduced'});

@@ -16,11 +16,10 @@ Whichever it is, the person types their own passwords and codes. You never do.
 
 Microsoft's **Playwright Extension** connects `pw` to their Chrome. You get the tabs you open and any tab they hand to you, in a tab group of your own.
 
-1. Tell the person what this gives you, and **ask** whether to go ahead. Tell them the three things they will do:
+1. Tell the person what this gives you, and **ask** whether to go ahead. Tell them the two things they will do, which a page in their Chrome then shows as well:
    - click **Add to Chrome**
-   - click the extension's icon in the toolbar (it may be under the puzzle piece)
-   - copy the token on the page that opens, without pasting it into the chat
-2. Open the extension's page in their Chrome. The command waits up to 10 minutes until the token is copied, so run it in the background, or in the foreground with a shorter `--timeout`:
+   - copy the token on the page that opens by itself, without pasting it into the chat
+2. Open that page. The command waits up to 10 minutes until the token is copied, so run it in the background, or in the foreground with a shorter `--timeout`:
 
    ```bash
    pw pair --install
@@ -34,7 +33,7 @@ Microsoft's **Playwright Extension** connects `pw` to their Chrome. You get the 
    pw snapshot
    ```
 
-While it waits, `pw pair --install` checks each thing that is copied. It keeps only the token, in `~/.config/playwright-extension/chrome.env`, readable only by the person. If the token is already on the clipboard, `pw pair` saves it without opening anything. Never print the token or ask for it in the chat.
+While it waits, `pw pair --install` looks whether the extension's folder is in one of their Chrome profiles, to open the page with the token, and checks each thing that is copied. It keeps only the token, in `~/.config/playwright-extension/chrome.env`, readable only by the person. If the token is already on the clipboard, `pw pair` saves it without opening anything. Never print the token or ask for it in the chat.
 
 From then on `pw open` uses their Chrome, in every conversation. To use a separate browser for one task, put `PW_BROWSER_MODE=standalone` in front of each command. `pw unpair` deletes the token and goes back to a separate browser for good.
 

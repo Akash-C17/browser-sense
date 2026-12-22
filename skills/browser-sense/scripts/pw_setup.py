@@ -37,10 +37,9 @@ import pw_listen as listen
 import pw_system as system
 
 ADAPTER = Path(__file__).resolve().with_name("pw.py")
-HELLO_URL = "https://veer376.github.io/browser-sense/hello/"
-EXTENSION_URL = (
-    "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm"
-)
+HELLO_URL = "https://veer376.github.io/browser-sense/setup/"
+CONNECT_URL = f"{HELLO_URL}#chrome"  # the same page, before an agent can control it
+EXTENSION = "mmlmfjhmonkocbjadbfplnigmagldckm"
 PLAYWRIGHT_CLI = "0.1.19"  # the version that all of this is tested with
 MINIMUM_NODE = 20
 TOKEN_LINE = re.compile(r"(?:export )?(?:PLAYWRIGHT_MCP_EXTENSION_TOKEN=)?([\"']?)([A-Za-z0-9_-]{43})\1")
@@ -48,6 +47,7 @@ PILLOW = "Pillow>=10,<13"
 DOWNLOAD_SECONDS = 300
 CHECK_SECONDS = 60
 PAIR_SECONDS = 600
+READING_SECONDS = 8  # how long the page with the steps stays in front when nothing has to be installed
 CHECK_SESSION = "setup-check"
 # The self-test must not claim its session for one conversation: the next one repeats it.
 IDENTITY = (
@@ -654,7 +654,7 @@ def pair(raw_args: list[str], token_file: Path) -> int:
     )
     parser.add_argument(
         "--install", action="store_true",
-        help="open the Playwright Extension's page in your Chrome, and wait until its token is copied",
+        help="show the two steps in your Chrome, and wait until the Playwright Extension's token is copied",
     )
     parser.add_argument(
         "--timeout", type=listen.timeout, default=PAIR_SECONDS, metavar="TIME",
@@ -682,17 +682,43 @@ def pair(raw_args: list[str], token_file: Path) -> int:
     return code
 
 
+def _token_page() -> str | None:
+    """The extension's page with the token, once the extension is in one of the person's Chrome profiles."""
+    # The page has had another name before, so take the one that is really there.
+    pages = [page for name in ("manage.html", "status.html")
+             for page in system.chrome_data().glob(f"*/Extensions/{EXTENSION}/*/{name}")]
+    if not pages:
+        return None
+    return f"chrome-extension://{EXTENSION}/{max(pages, key=lambda page: page.stat().st_mtime).name}"
+
+
+def _show_token_page(copied: threading.Event) -> None:
+    """Open the page with the token as soon as it exists, so nobody has to look for the extension's icon."""
+    pause = READING_SECONDS if _token_page() else 1
+    while not copied.wait(pause):
+        with contextlib.suppress(OSError):  # Chrome may be moving the folder right now
+            page = _token_page()
+            if page:
+                system.open_in_chrome(page)
+                return
+
+
 def _install_and_wait(token_file: Path, seconds: float | None) -> int:
     seen = system.clipboard_change("", 0)
     if _token_is_copied(token_file):  # before this command ran, or while an earlier one was stopped
         return 0
-    if not system.open_in_chrome(EXTENSION_URL):
-        print(f"Open this page in Chrome: {EXTENSION_URL}")
-    print("1. Click \"Add to Chrome\".")
-    print("2. Click the Playwright Extension's icon in the toolbar. It may be under the puzzle piece.")
-    print("3. Copy the token on the page that opens. Do not paste it anywhere.")
+    if not system.open_in_chrome(CONNECT_URL):
+        print(f"Open this page in Chrome: {CONNECT_URL}")
+    print("1. Click \"Open its page\" there, then \"Add to Chrome\".")
+    print("2. Copy the token on the page that opens by itself. Do not paste it anywhere.")
+    print("   If no page opens, click the Playwright Extension's icon. It may be under the puzzle piece.")
     print("Waiting until it is copied...", flush=True)
-    code = _wait_for_token(token_file, seen, seconds)
+    copied = threading.Event()
+    threading.Thread(target=_show_token_page, args=(copied,), daemon=True).start()
+    try:
+        code = _wait_for_token(token_file, seen, seconds)
+    finally:
+        copied.set()
     if code:
         print("No token was copied in time. Run the same command again to go on waiting.")
     return code

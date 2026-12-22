@@ -197,8 +197,17 @@ def in_mac_sandbox() -> bool:
         return False
 
 
-def open_in_chrome(url: str) -> bool:
+def chrome_data() -> Path:
+    """The folder with the person's Chrome profiles."""
     if MAC:
+        return Path.home() / "Library/Application Support/Google/Chrome"
+    if WINDOWS:
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "Google/Chrome/User Data"
+    return Path.home() / ".config/google-chrome"
+
+
+def open_in_chrome(url: str) -> bool:
+    if MAC and url.startswith("https:"):  # macOS passes on nothing but web pages
         return subprocess.run(["/usr/bin/open", "-a", "Google Chrome", url], check=False).returncode == 0
     program = chrome(dict(os.environ))
     if not program:

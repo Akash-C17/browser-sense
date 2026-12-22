@@ -8,7 +8,7 @@ Small, focused changes are the easiest to accept. For something bigger, open an 
 |---|---|
 | `skills/browser-sense/` | Everything that gets installed: the skill, its references and the `pw` command |
 | `tests/` | Unit tests, and live tests that drive a real browser |
-| `website/` | The website, including the page people meet during setup (`hello/`) |
+| `website/` | The website, including the page people meet during setup (`setup/`) |
 | `scripts/brand.cjs` | Redraws the icons and the website's cursor after you change the cursor in the skill |
 
 ## Run the tests
