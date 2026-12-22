@@ -6,7 +6,8 @@
 GitHub shows pictures without their scripts, so everything here moves with CSS, and the light
 cannot follow a mouse. It tells a short story instead: the lamp goes on, the boats light up one by
 one, and the light finds the next one and brings it in. The land is lighthouse.svg, and the rest is
-drawn here. The Website workflow runs this every hour.
+drawn here. The Website workflow runs this after every star and
+every hour.
 """
 import base64
 import math

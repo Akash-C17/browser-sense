@@ -43,6 +43,12 @@ class HarborTests(unittest.TestCase):
         for target in re.findall(r'(?:src|href)="(?!https:)([^"#]+)', page.read_text(encoding="utf-8")):
             self.assertTrue((page.parent / target).exists(), f"missing: {target}")
 
+    def test_a_star_never_sends_its_owner_a_failure(self):
+        text = (ROOT / ".github/workflows/star.yml").read_text(encoding="utf-8")
+        self.assertIn("continue-on-error: true", text)
+        self.assertNotIn("concurrency", text, "a cancelled run is reported too")
+        self.assertNotIn("uses:", text, "a stranger starts this, so it runs nothing but one command")
+
     def test_the_same_stars_draw_the_same_picture(self):
         self.assertEqual(harbor.harbor(7), harbor.harbor(7))
 

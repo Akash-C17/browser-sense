@@ -8,7 +8,7 @@ on:
       - 'scripts/harbor.py'
       - '.github/workflows/pages.yml'
   schedule:
-    - cron: '23 * * * *'  # a new star becomes a boat in the README's picture
+    - cron: '23 * * * *'  # for stars that star.yml did not see, such as one that was taken back
   workflow_dispatch:
 
 permissions:
