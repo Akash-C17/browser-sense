@@ -118,3 +118,10 @@ Tell me [what you did with it](https://github.com/Veer376/browser-sense/issues/n
 Made by [Veer376](https://github.com/Veer376). It runs Playwright CLI by Microsoft and began as a copy of the `playwright` skill in [openai/skills](https://github.com/openai/skills). Details are in [NOTICE](NOTICE). It is an independent project, not an official product of Microsoft, Google, OpenAI or Anthropic.
 
 [Apache License 2.0](LICENSE)
+
+<br>
+
+<p align="center">
+  <a href="https://github.com/Veer376/browser-sense"><img src="https://veer376.github.io/browser-sense/harbor.svg" width="100%" alt="A lighthouse at dusk. Every boat with a golden sail is a star on GitHub, and one more is still waiting in the dark."></a>
+</p>
+<p align="center">Every boat is a star on GitHub. The next one is still out there in the dark.<br><b>Show it the way: the star button is at the top of this page.</b></p>
