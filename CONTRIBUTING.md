@@ -29,6 +29,7 @@ python3 scripts/e2e.py
 
 - Add a test that fails without your change.
 - Change the matching page in `references/`: agents read those, so a wrong sentence there is a bug.
+- When the skill itself changed, raise `version` in `.claude-plugin/plugin.json`. People who installed it as a Claude Code plugin get the change only then.
 - Leave tokens, cookies and recordings of private pages out of commits. `python3 scripts/check_publication.py` looks for the usual accidents.
 
 By contributing you agree that your work is licensed under the [Apache License 2.0](LICENSE).

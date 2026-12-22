@@ -1,6 +1,7 @@
 """The references are read by agents, so a wrong command or a dead link in them is a bug."""
 
 import importlib.util
+import json
 import re
 import unittest
 from pathlib import Path
@@ -53,6 +54,12 @@ class DocsTests(unittest.TestCase):
                 if "://" not in target:
                     with self.subTest(doc=doc.name, anchor=anchor):
                         self.assertIn(anchor, slugs(doc.parent / target if target else doc))
+
+    def test_the_plugin_file_names_this_skill(self):
+        plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(plugin["name"], SKILL.name)
+        self.assertRegex(plugin["version"], r"^\d+\.\d+\.\d+$")
+        self.assertTrue((ROOT / ".claude-plugin/icon.png").read_bytes().startswith(b"\x89PNG"))
 
     def test_skill_metadata_is_complete_and_short_enough_to_load(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")

@@ -1,0 +1,13 @@
+{
+  "name": "browser-sense",
+  "version": "1.0.0",
+  "description": "Lets Claude listen to a web page: you sign in, the page changes, and Claude carries on without being told.",
+  "author": {
+    "name": "Aryaveer",
+    "url": "https://github.com/Veer376"
+  },
+  "homepage": "https://veer376.github.io/browser-sense/",
+  "repository": "https://github.com/Veer376/browser-sense",
+  "license": "Apache-2.0",
+  "keywords": ["browser", "playwright", "chrome", "browser-automation", "claude-code"]
+}

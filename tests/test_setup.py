@@ -196,6 +196,16 @@ class CommandTests(EmptyHome):
         self.assertEqual(command, f'python "{setup.ADAPTER.as_posix()}"' if WINDOWS else f"python3 {setup.ADAPTER}")
         self.assertIn("not installed", detail)
 
+    def test_a_newer_version_of_the_plugin_takes_the_command_over_and_another_copy_does_not(self):
+        def copy(folder):
+            return executable(self.home / folder / "browser-sense/scripts/pw.py")
+        old, new = (copy(f".claude/plugins/cache/shop/browser-sense/{v}/skills") for v in ("1.0.0", "1.0.1"))
+        for adapter, name, detail in ((old, "pw", "installed"), (new, "pw", "installed"), (new, "pw", "already there"),
+                                      (copy(".agents/skills"), "browser-sense", "installed")):
+            with self.subTest(adapter=adapter), mock.patch.object(setup, "ADAPTER", adapter):
+                self.assertEqual(setup.ensure_command(), (self.typed(name), detail))
+                self.assertTrue(setup.is_ours(self.bin / name))
+
     @unittest.skipUnless(WINDOWS, "a link everywhere else")
     def test_a_command_from_an_older_copy_is_replaced(self):
         with mock.patch.object(setup, "ADAPTER", self.home / "old/browser-sense/scripts/pw.py"):

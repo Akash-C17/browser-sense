@@ -212,9 +212,17 @@ def _is_outdated(path: Path) -> bool:
 
 
 def _is_stale(path: Path) -> bool:
-    """Left behind by an earlier copy of this skill that has since moved."""
+    """Left behind by an earlier copy of this skill that has since moved, or by an older version of this plugin."""
     start = _starts(path)
-    return start is not None and not start.exists()
+    if start is None:
+        return False
+    return not start.exists() or (_plugin(start) is not None and _plugin(start) == _plugin(ADAPTER))
+
+
+def _plugin(adapter: Path) -> Path | None:
+    """Claude Code keeps each version of a plugin in a folder of its own: plugins/cache/<shop>/<plugin>/<version>/."""
+    folder = adapter.parents[4] if len(adapter.parents) > 6 else None
+    return folder if folder and folder.parts[-4:-2] == ("plugins", "cache") else None
 
 
 WINDOWS_MARK = "# browser-sense"

@@ -23,7 +23,7 @@ On Windows:
 python "$HOME/.agents/skills/browser-sense/scripts/pw.py" setup
 ```
 
-If the skill is installed somewhere else, run the `scripts/pw.py` that belongs to the folder this page is in.
+If the skill is installed somewhere else, for example as a Claude Code plugin, run the `scripts/pw.py` that belongs to the folder this page is in.
 
 - It takes under a minute on a normal connection. Allow 5 minutes for the first run.
 - In Codex and Antigravity, run it outside the sandbox, like every `pw` command after it. In Codex you request escalated permissions, in Antigravity you set `BypassSandbox` to true.
@@ -130,6 +130,8 @@ rm ~/.local/bin/pw
 rm -r ~/.local/share/browser-sense
 rm -r ~/.local/state/pw-adapter
 ```
+
+If it came as a Claude Code plugin, `claude plugin uninstall browser-sense` replaces the first line.
 
 On Windows the command is `~/.local/bin/pw.exe`. Playwright's video encoder, about 3 MB, is in a folder that other tools may share: `~/Library/Caches/ms-playwright`, on Windows `~/AppData/Local/ms-playwright`, on Linux `~/.cache/ms-playwright`.
 
