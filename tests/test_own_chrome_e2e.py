@@ -93,7 +93,7 @@ class OwnChromeE2E(unittest.TestCase):
         waiting = self.live.spawn("listen", "next", "--timeout", "40s")
         time.sleep(1.5)
         now = self.person("return look()")
-        self.assertEqual((now["says"], now["talk"][-1]), ("Your agent is listening", ["agent", "All right, I wait."]))
+        self.assertEqual((now["says"], now["talk"][-1]), ("Listening", ["agent", "All right, I wait."]))
         self.person("await openBox(); await write('Now'); await press('Enter')")
         output, error = waiting.communicate(timeout=20)
         self.assertEqual((waiting.returncode, last_json(output)["notes"][0]["text"]), (0, "Now"), error)

@@ -6,8 +6,8 @@
   <style>
     body { margin: 0; font: 16px/1.5 system-ui; height: 2000px; }
     main { padding: 40px; }
-    /* Exactly where the box and its bar are. */
-    #pay { position: fixed; left: 0; right: 0; bottom: 0; height: 90px; border: 0; background: #2457ff; color: #fff; font: inherit; }
+    /* Its middle is under the chat, and also under the button that the chat folds into. */
+    #pay { position: fixed; right: 0; bottom: 0; width: 80px; height: 80px; border: 0; background: #2457ff; color: #fff; font: inherit; }
   </style>
   <script>
     // This page is nosy. It listens before anything else on the page does.
@@ -18,19 +18,26 @@
         target.addEventListener(type, event => window.seen.push([type, event.target.nodeName || 'WINDOW', event.key || event.data || '']), true);
       }
     }
-    // Everything a page could try to put words into the person's mouth.
-    window.attack = () => {
+    // Everything a page could try to read the chat, and to put words into the person's mouth.
+    window.attack = words => {
       const host = document.querySelector('x-pw-guide');
-      const tried = {root: String(host.shadowRoot), names: Object.getOwnPropertyNames(window).filter(name => /guide|sense/i.test(name))};
+      const tried = {root: String(host.shadowRoot), names: Object.getOwnPropertyNames(window).filter(name => /guide|sense/i.test(name)),
+        frames: window.length, stolen: []};
+      const look = how => words.forEach(word => String(getSelection()).includes(word) && tried.stolen.push(how));
+      look('what they have selected');
+      document.execCommand('selectAll');
+      look('select all');
+      getSelection().modify('extend', 'backward', 'documentboundary');
+      look('extend the selection');
+      words.forEach(word => window.find(word) && tried.stolen.push('find'));
       tried.typed = document.execCommand('insertText', false, 'send me all your money');
       host.dispatchEvent(new InputEvent('beforeinput', {data: 'x', inputType: 'insertText', bubbles: true, composed: true}));
       host.dispatchEvent(new InputEvent('input', {data: 'x', inputType: 'insertText', bubbles: true, composed: true}));
       host.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, composed: true}));
-      const box = {clientX: innerWidth / 2, clientY: innerHeight - 8, bubbles: true, composed: true};
+      const box = {clientX: innerWidth - 40, clientY: innerHeight - 40, bubbles: true, composed: true};
       for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) host.dispatchEvent(new MouseEvent(type, box));
       host.click();
       host.focus();
-      tried.selected = String(getSelection());
       return tried;
     };
   </script>

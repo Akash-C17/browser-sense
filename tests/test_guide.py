@@ -229,6 +229,7 @@ assert.deepEqual(tab.last('talk').map(line => [line.from, line.text, line.read])
 fs.rmSync(path.join(folder, name));
 await until(() => tab.last('talk')[0].read);
 assert.equal(tab.last('talk')[0].read, true);
+assert.equal(tab.last('unseen'), 0);
 ''')
 
     def test_an_answer_is_shown_and_a_waiting_command_is_visible(self):
@@ -240,6 +241,16 @@ fs.writeFileSync(path.join(folder, 'out-1-a.json'), JSON.stringify({text: 'Seat 
 await until(() => tab.last('talk').length);
 assert.deepEqual(tab.last('talk').map(line => [line.from, line.text]), [['agent', 'Seat 14A']]);
 assert.deepEqual(files('out-'), []);
+// It counts as new until the chat is opened, and stays in the chat when it is folded away again.
+assert.equal(tab.last('unseen'), 1);
+const draft = open => tab.tell({type: 'draft', text: '', open, focused: open, active: false});
+draft(true);
+assert.deepEqual([tab.last('unseen'), tab.last('talk').length], [0, 1]);
+draft(false);
+assert.deepEqual([tab.last('unseen'), tab.last('talk').length], [0, 0]);
+draft(true);
+assert.equal(tab.last('talk')[0].text, 'Seat 14A');
+draft(false);
 assert.equal(tab.last('mode'), 'working');
 fs.writeFileSync(path.join(folder, `agent-${process.pid}.json`), JSON.stringify({doing: 'listening'}));
 await until(() => tab.last('mode') === 'listening');

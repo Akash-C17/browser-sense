@@ -58,7 +58,7 @@ Do not poll with repeated snapshots. If a background command wakes you when it e
 
 ## The person, in the page
 
-When they can see the window (their own Chrome, or `--headed`), a gold light shows which page you work in, and a small box at its bottom lets them write to you.
+When they can see the window (their own Chrome, or `--headed`), a gold light shows which page you work in, and a small box in its corner lets them write to you.
 
 ```bash
 pw notes                                # what they wrote

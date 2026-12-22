@@ -52,13 +52,13 @@ A target is a ref from the latest snapshot (`e12`), a CSS selector or a Playwrig
 
 ## Notes from the person
 
-In a window the person can see, every page has a gold light around it and a small bar at the bottom. The bar opens a box where they write to you. The light goes out when you run `pw close`.
+In a window the person can see, every page has a gold light around it and a small button in the bottom right corner. The button opens a box where they write to you and see your answers. The light goes out when you run `pw close`.
 
 ```json
 {"status": "note", "notes": [{"text": "Not that one, take the window seat", "at": "2026-12-22T08:01:57Z", "tab": 1}]}
 ```
 
-- `pw notes` prints all new notes at once and marks them as read, which the person sees. Without any it prints `"status": "none"`, and under `earlier` the last few you have already been given, in case you missed what a wait in the background printed. `tab` is only there when several tabs are open, and says where they wrote it.
+- `pw notes` prints all new notes at once and marks them as read, which the person sees as two ticks. Without any it prints `"status": "none"`, and under `earlier` the last few you have already been given, in case you missed what a wait in the background printed. `tab` is only there when several tabs are open, and says where they wrote it.
 - **The person goes first.** A command that acts on the page (a click, typing, another address, `run-code`) does not start while a note is unread. If it is already running when they start to write, it stops before its next click or key. Both end with exit code 4, and the message says whether the command was not done or stopped halfway. While they are still writing, the command waits for them, at most a minute. Commands that only look, such as `snapshot`, still run and remind you of the note.
 - `pw listen next` returns as soon as they write, with the same JSON and exit code 0. It also works without any listener, when you only wait for the person.
 - `pw say` shows up to 400 characters of plain text in the page. If it ends with exit code 1, nobody can see a box: say it in the chat.

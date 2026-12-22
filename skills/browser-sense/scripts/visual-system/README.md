@@ -24,9 +24,9 @@ It never shows what is typed, and screenshots are taken without it. `PW_ACTION_V
 
 The cursor is also the project's mark. After changing it, run `node scripts/brand.cjs` in the repository: it redraws the website's cursor and all icons.
 
-## The light and the box
+## The light and the chat
 
-A gold light around the page says that an agent works in it. The bar at the bottom opens a box where the person writes to the agent.
+A gold light around the page says that an agent works in it. The button in the corner opens a chat where the person writes to the agent. It is the cursor in a speech bubble, and it counts the answers that nobody has seen yet. One tick means sent, two mean read.
 
 | The light | when |
 |---|---|
@@ -37,8 +37,8 @@ A gold light around the page says that an agent works in it. The bar at the bott
 
 | File | What it holds |
 |---|---|
-| `guide.cjs` | The light and the box. This part runs inside web pages, in a JavaScript world of its own. |
+| `guide.cjs` | The light and the chat. This part runs inside web pages, in a JavaScript world of its own. What is said is in a document of its own, inside a frame that the page cannot reach: a page can search and select everything in its own document, closed roots included. |
 | `../pw-guide.cjs` | Puts them into Playwright CLI, and keeps the mailbox. If that fails, the browser works without them. |
 | `../pw_notes.py` | The agent's side of the mailbox: `pw notes`, `pw say`, and the rule that the person goes first. |
 
-It is only there when someone can see the window, and never in screenshots or videos. The person and the agent share one keyboard and one mouse, and the person goes first: right before each click and key, the agent's command asks whether they are writing, and stops if they are. The box steps aside when the agent has to click something under it. `PW_GUIDE=0` turns it off.
+It is only there when someone can see the window, and never in screenshots or videos. The person and the agent share one keyboard and one mouse, and the person goes first: right before each click and key, the agent's command asks whether they are writing, and stops if they are. The chat steps aside when the agent has to click something under it. `PW_GUIDE=0` turns it off.

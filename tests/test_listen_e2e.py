@@ -32,6 +32,11 @@ class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
+    def end_headers(self):
+        if self.path.endswith("?sandboxed"):
+            self.send_header("Content-Security-Policy", "sandbox allow-scripts")
+        super().end_headers()
+
 
 class LiveSession:
     """One isolated standalone browser session driven through the real adapter."""

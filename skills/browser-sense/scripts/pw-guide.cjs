@@ -1,4 +1,4 @@
-// Connects the light and the box in the page (visual-system/guide.cjs) with the agent.
+// Connects the light and the chat in the page (visual-system/guide.cjs) with the agent.
 // It runs in Playwright CLI's background process, which lives as long as the browser.
 //
 // The mail between the two is a folder with one file per message, so a command that is
@@ -9,7 +9,7 @@
 //   typing                the person is writing right now
 //   agent-<pid>.json      a command is "listening", or "waiting" while the person writes
 //   stopped.json          this command was stopped, because the person goes first
-//   browser.json          the box is on the screen: the id of this process
+//   browser.json          the chat is on the screen: the id of this process
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -22,11 +22,11 @@ const PAUSE_MS = 8000;  // whoever has not typed for this long is not writing an
 const AWAY_MS = 180000;
 const HEARTBEAT_MS = 60000;
 const LOOK_MS = 1000;    // macOS does not report every change in a new folder
-const TALK_MS = 1800000;  // an open box shows the last lines of this long
-// The box introduces itself on the first page, until this person has used it once.
+const TALK = 60;          // the open chat shows this many lines
+// The chat introduces itself on the first page, until this person has used it once.
 const KNOWN = folder => path.join(path.dirname(folder), '.known');
 
-// How long a line stays on the screen while the box is closed.
+// How long the agent's words stay on the screen while the chat is folded away.
 const readingTime = text => Math.min(45000, 9000 + text.length * 70);
 const alive = pid => {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
@@ -35,8 +35,8 @@ const alive = pid => {
 const soon = promise => Promise.race([promise, new Promise(done => setTimeout(done, 600).unref())]);
 
 function createGuide(folder, recorder) {
-  const views = new Map();      // Playwright's page: its box, and how to reach it
-  let talk = [];                // what both sides said: {id, from, text, at, read, readAt}
+  const views = new Map();      // Playwright's page: its chat, and how to reach it
+  let talk = [];                // what both sides said: {id, from, text, at, read, seen}
   let context;                  // the browser context that `pw listen` sees
   let commands = [];            // the agent-<pid>.json files: {name, pid, doing}
   let running = 0;
@@ -73,30 +73,26 @@ function createGuide(folder, recorder) {
     if (doing.length) return doing.includes('waiting') ? 'waiting' : 'listening';
     return running || Date.now() - lastCommand < AWAY_MS ? 'working' : 'away';
   };
-  const until = line => {
-    if (line.from === 'agent') return line.at + readingTime(line.text);
-    return line.read ? line.readAt + 6000 : line.at + 20000;
-  };
-  const shownIn = view => {
-    const now = Date.now();
-    const lines = view.draft?.open ? talk.slice(-4)
-      : talk.filter(line => until(line) > now).slice(-3);
-    return lines.map(({id, from, text, read}) => ({id, from, text, read}));
-  };
+  const until = line => line.at + readingTime(line.text);
+  // A chat that is folded away still shows what the agent has just said.
+  const shownIn = view => (view.draft?.open ? talk : talk.filter(line => !line.seen && until(line) > Date.now()).slice(-3))
+    .map(({id, from, text, read}) => ({id, from, text, read}));
 
   // Tells every page what changed, and comes back when something is about to.
   function refresh() {
     const now = Date.now();
-    talk = talk.filter(line => !line.read || now - line.at < TALK_MS).slice(-20);
+    talk = talk.slice(-TALK);
+    if ([...views.values()].some(view => view.draft?.open)) for (const line of talk) line.seen = true;
+    const unseen = talk.filter(line => !line.seen).length;
     for (const view of views.values()) {
-      const wanted = {mode: mode(), talk: shownIn(view)};
+      const wanted = {mode: mode(), talk: shownIn(view), unseen};
       const known = JSON.stringify(wanted);
       if (known === view.known) continue;
       view.known = known;
       send(view, wanted);
     }
     clearTimeout(timer);
-    const next = [lastCommand + AWAY_MS, ...talk.map(until)].filter(at => at > now);
+    const next = [lastCommand + AWAY_MS, ...talk.filter(line => !line.seen).map(until)].filter(at => at > now);
     // A command that was killed cannot say that it stopped listening.
     if (commands.length) next.push(now + 5000);
     if (next.length) timer = setTimeout(refresh, Math.min(...next) - now + 20).unref();
@@ -106,13 +102,11 @@ function createGuide(folder, recorder) {
   function sort() {
     const names = fs.readdirSync(folder).sort();
     const waiting = new Set(names.map(name => /^in-\d+-(.+)\.json$/.exec(name)?.[1]).filter(Boolean));
-    for (const line of talk) {
-      if (line.from === 'person' && !line.read && !waiting.has(line.id)) Object.assign(line, {read: true, readAt: Date.now()});
-    }
+    for (const line of talk) if (line.from === 'person') line.read = !waiting.has(line.id);
     for (const name of names.filter(name => /^out-\d+-.+\.json$/.test(name))) {
       const answer = read(name);
       remove(name);
-      if (typeof answer?.text === 'string') talk.push({id: name, from: 'agent', text: answer.text, at: Date.now(), read: true});
+      if (typeof answer?.text === 'string') talk.push({id: name, from: 'agent', text: answer.text, at: Date.now(), read: true, seen: false});
     }
     commands = names.map(name => /^agent-(\d+)\.json$/.exec(name)).filter(Boolean)
       .map(([name, pid]) => ({name, pid: Number(pid), doing: read(name)?.doing}));
@@ -140,7 +134,7 @@ function createGuide(folder, recorder) {
     const pages = [...views.keys()];
     const at = Date.now();
     write(`in-${at}-${id}.json`, {id, text, at, tab: pages.length > 1 ? pages.indexOf(view.page) : null});
-    talk.push({id, from: 'person', text, at, read: false});
+    talk.push({id, from: 'person', text, at, read: false, seen: true});
     introduced = true;
     fs.writeFileSync(KNOWN(folder), '', {mode: 0o600});
     look();
@@ -236,7 +230,7 @@ function createGuide(folder, recorder) {
         const others = frameSession._onBindingCalled;
         frameSession._onBindingCalled = event => event.name === BINDING
           ? quietly(() => hear(view, event)) : others.call(frameSession, event);
-        // Pictures of the page show the page. The box comes back when the command is done.
+        // Pictures of the page show the page. The chat comes back when the command is done.
         const prepare = page.screenshotter._preparePageForScreenshot;
         page.screenshotter._preparePageForScreenshot = async function(...args) {
           await hide(view);
@@ -298,7 +292,7 @@ function createGuide(folder, recorder) {
   };
 }
 
-// The box is a courtesy. If it cannot be added, the browser must still work.
+// The chat is a courtesy. If it cannot be added, the browser must still work.
 function instrument(source, recorder, folder = process.env.PW_NOTES_DIR) {
   const patches = [
     ['promises2.push(this._client.send("Runtime.runIfWaitingForDebugger"));',

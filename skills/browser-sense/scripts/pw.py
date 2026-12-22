@@ -856,7 +856,7 @@ def managed_open(args: list[str], session: str, env: dict[str, str]) -> int | No
         wanted = dict(asked)
     own_chrome = env.get("PW_BROWSER_MODE") != "standalone" and not set(wanted) - {"--headed"}
     if own_chrome or "--headed" in wanted:
-        env = {"PW_GUIDE": "1", **env}  # someone can see this window: show the light and the box in it
+        env = {"PW_GUIDE": "1", **env}  # someone can see this window: show the light and the chat in it
     if own_chrome:
         wanted = {}  # their window is always visible
     as_wanted = (known["options"] == wanted and known["own_chrome"] == own_chrome) if known else not wanted

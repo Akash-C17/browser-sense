@@ -14,8 +14,8 @@ A skill for Claude Code and Codex, on a Mac for now. You paste one prompt, and y
 
 - **Hands.** It clicks, types, fills in forms and uploads files.
 - **Eyes.** It takes screenshots, records video, and turns a few seconds of motion into one picture it can read.
-- **Ears.** It sleeps until something on the page changes, then wakes up and acts. It does not keep checking.
-- **You can step in.** Write into a small box in the page, and it reads that before its next click.
+- **Ears.** It hears when something on the page changes, and then acts. In Claude Code it sleeps until that happens.
+- **You can step in.** Write to it in a small chat in the page, and it reads that before its next click.
 
 ## Set it up
 
@@ -56,11 +56,11 @@ pw listen next inbox --timeout 30m
 
 ## Step in while it works
 
-![Your agent has picked two seats in the middle. You write "Not those. Back row, please" into a small box at the bottom of the page. The agent answers there, lets go of the two seats and takes two in the back row.](website/media/note.gif)
+![Your agent has picked two seats in the middle. You open a small chat in the corner of the page and write "Not those. Back row, please". The agent answers there, lets go of the two seats and takes two in the back row.](website/media/note.gif)
 
-The page your agent works in has a gold light around it and a small bar at the bottom. Press the bar and write. Your note comes first: the click your agent was about to make does not happen, and it decides again.
+The page your agent works in has a gold light around it and a small button in the corner. Press it and write. Your note comes first: the click your agent was about to make does not happen, and it decides again.
 
-It can answer you there, too. When it needs you to choose something, your note wakes it up. When it needs you to sign in, just sign in: the page changes, and it notices. [How notes work](skills/browser-sense/references/cli.md#notes-from-the-person)
+One tick means sent, two mean your agent has read it. It can answer you there, too. When it needs you to choose something, your note wakes it up. When it needs you to sign in, just sign in: the page changes, and it notices. [How notes work](skills/browser-sense/references/cli.md#notes-from-the-person)
 
 ## How the eyes work
 
@@ -97,7 +97,7 @@ It is built on [Playwright CLI](https://github.com/microsoft/playwright-cli) fro
 - one prompt instead of a setup guide, with a test that proves it works
 - listening for changes
 - contact sheets
-- a box in the page where you can step in
+- a chat in the page where you can step in
 - a separate session for each conversation, so two agents do not fight over one browser
 - a cursor you can follow: light runs through it on every click, and it wags its tail when something fails
 

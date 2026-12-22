@@ -51,7 +51,7 @@ class Mail:
         temporary.replace(self.folder / name)
 
     def on_screen(self) -> bool:
-        """Whether a browser shows the box right now."""
+        """Whether a browser shows the chat right now."""
         process = self._read(self.folder / "browser.json").get("pid")
         if not isinstance(process, int) or process <= 0:
             return False
@@ -94,7 +94,7 @@ class Mail:
 
     @contextlib.contextmanager
     def doing(self, what: str):
-        """Let the box say what the agent does: "listening" or "waiting"."""
+        """Let the chat say what the agent does: "listening" or "waiting"."""
         if not self.on_screen():
             yield
             return

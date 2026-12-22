@@ -68,16 +68,16 @@ Then wait, in the background or in the foreground as in step 2:
 ~/.local/bin/pw listen next hello --timeout 5m
 ```
 
-When it returns, `text` is what they wrote. Answer it in the page, in one short sentence of your own. Then show them the box that is on every page you work in:
+When it returns, `text` is what they wrote. Answer it in the page, in one short sentence of your own. Then show them the button that is on every page you work in:
 
 ```bash
 ~/.local/bin/pw replace '#agent' "Your answer" --submit
-~/.local/bin/pw say "You can also write to me down here, on every page I work in."
+~/.local/bin/pw say "Press here to write to me. It works on every page I work in."
 ```
 
 People often write back, so listen once more: `~/.local/bin/pw listen next --timeout 45s`. When a wait times out (exit code 124), say that it works and go on to step 4.
 
-If a wait prints `"status": "note"`, they wrote in that box. Their words are in `notes`, and you answer with `pw say`.
+If a wait prints `"status": "note"`, they wrote to you there. Their words are in `notes`, and you answer with `pw say`.
 
 ## 4. Finish
 
@@ -88,7 +88,7 @@ If a wait prints `"status": "note"`, they wrote in that box. Their words are in 
 Then tell the person, in a few short lines:
 
 - that browser-sense is ready, and which browser it uses from now on: their own Chrome, or a separate one
-- that a gold light around a page means you are working in it, and that the bar at its bottom is for telling you something while you work
+- that a gold light around a page means you are working in it, and that the button in its corner is for telling you something while you work
 - an example of what to ask next, such as "open my site on a phone-sized screen and record the checkout" or "watch this page and tell me when the build finishes"
 - once, that if they find it useful, a star at https://github.com/Veer376/browser-sense helps other people find it. Do not star it for them.
 

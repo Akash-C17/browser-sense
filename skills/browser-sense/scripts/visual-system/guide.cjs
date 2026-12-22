@@ -1,29 +1,65 @@
-// The light around a page that an agent controls, and the box where the person writes to it.
+// The light around a page that an agent controls, and the chat where the person writes to it.
 // `attachGuide` runs inside web pages, in a JavaScript world of its own. A page can see that
-// something is there. It cannot read what is typed, write a message or press Send.
+// something is there. It cannot read the chat, write in it or press Send: the chat is a document
+// of its own, in a frame that the page has no way to reach.
 const {shape, createCursor} = require('./cursor.cjs');
 
 const CSS = `
 :host{all:initial}
-*{box-sizing:border-box;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left}
+*{box-sizing:border-box;margin:0;padding:0;border:0;background:none}
 .light,.flare{position:absolute;inset:0}
 .light{box-shadow:inset 0 0 3px 1px rgb(255 178 38/.95),inset 0 0 12px 1px rgb(255 170 28/.5),inset 12px 12px 44px -10px rgb(255 226 128/.8),inset -12px -12px 44px -10px rgb(255 138 0/.62);animation:in .9s ease-out both;transition:opacity 1.2s}
 .away .light{opacity:.45}
 .flare{box-shadow:inset 0 0 6px 2px rgb(255 236 170/.95),inset 0 0 34px 4px rgb(255 196 64/.75),inset 0 0 96px 0 rgb(255 178 38/.5);opacity:0}
 .flare.on{animation:flare 1.15s ease-out}
-.box{position:absolute;left:0;right:0;bottom:0;margin:0 auto;width:min(420px,100% - 24px);display:flex;flex-direction:column;align-items:center;font:500 14px/1.45 system-ui,-apple-system,sans-serif;color:#fff;-webkit-font-smoothing:antialiased;direction:ltr;animation:in .6s ease-out .3s both}
-.talk{list-style:none;width:100%;display:flex;flex-direction:column;gap:6px;padding-bottom:10px}
-.talk li{max-width:86%;padding:9px 13px;border-radius:16px;overflow-wrap:anywhere;white-space:pre-wrap;box-shadow:0 0 0 1px rgb(255 255 255/.1),0 6px 22px rgb(0 0 0/.24);animation:rise .32s cubic-bezier(.2,.8,.3,1) both}
-.talk .person{align-self:flex-end;background:#111214;border-bottom-right-radius:5px}
-.talk .agent{align-self:flex-start;background:#ffd95a;color:#111214;border-bottom-left-radius:5px}
-.talk .person span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-.talk small{display:block;font-size:11.5px;line-height:1.5;opacity:.66}
-.talk .leaves{animation:leave .45s ease-in both}
-.card{width:100%;margin-bottom:14px;padding:6px 6px 0 16px;border-radius:18px;background:#111214;box-shadow:0 0 0 1px rgb(255 255 255/.1),0 5px 26px rgb(74 34 0/.26),0 0 30px rgb(255 176 32/.3);display:none;pointer-events:auto}
-.open .card,.intro .card{display:block;animation:rise .26s cubic-bezier(.2,.8,.3,1)}
-.melts .card{display:block;position:absolute;bottom:0;transform-origin:50% 100%;pointer-events:none;animation:melt .28s cubic-bezier(.5,0,.9,.6) both}
+iframe{position:absolute;right:0;bottom:0;width:min(372px,100%);height:0;max-height:min(560px,66%);color-scheme:light;pointer-events:none}
+.open iframe,.intro iframe,.speaks iframe{pointer-events:auto}
+.button{position:absolute;right:16px;bottom:16px;width:48px;height:48px;display:grid;place-items:center;border-radius:50% 50% 14px 50%;background:#111214;box-shadow:0 0 0 1px rgb(255 255 255/.14),0 5px 20px rgb(74 34 0/.34),0 0 24px rgb(255 176 32/.6);pointer-events:auto;cursor:pointer;outline:none;animation:pop .34s cubic-bezier(.3,1.5,.5,1) both;transition:box-shadow .2s}
+.button:hover,.button:focus-visible{box-shadow:0 0 0 1.5px #ffd95a,0 5px 20px rgb(74 34 0/.34),0 0 30px 3px rgb(255 190 50/.8)}
+.open .button,.intro .button,.mute .button,.mute iframe{display:none}
+.button svg{width:23px;height:23px;margin:2px 0 0 2px}
+.button .rim{display:none}
+.button .ink{fill:#fff}
+.button b{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#ffd95a;color:#111214;font:700 12px/20px system-ui,-apple-system,sans-serif;text-align:center;box-shadow:0 0 0 2px #111214}
+.button b:empty{display:none}
+.aside iframe,.aside .button{pointer-events:none}
+@keyframes in{from{opacity:0}}
+@keyframes pop{from{opacity:0;transform:scale(.4)}}
+@keyframes flare{0%{opacity:0}22%{opacity:.85}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}.flare.on{animation:none}}
+@media print{:host{display:none!important}}
+`;
+
+const CHAT_CSS = `
+:root{color-scheme:light}
+*{box-sizing:border-box;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left}
+.chat{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:0 16px 74px;font:500 14px/1.45 system-ui,-apple-system,sans-serif;color:#fff;-webkit-font-smoothing:antialiased;direction:ltr;cursor:default}
+.chat.open,.chat.intro,.chat.melts{padding-bottom:16px}
+.past{min-height:0;margin:0 -16px -18px;padding:18px 16px 28px;display:flex;flex-direction:column-reverse;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-webkit-mask-image:linear-gradient(#0000,#000 18px)}
+.talk{list-style:none;display:flex;flex-direction:column;gap:6px}
+.talk li{max-width:88%;padding:8px 13px;border-radius:16px;overflow-wrap:anywhere;white-space:pre-wrap;box-shadow:0 0 0 1px rgb(255 255 255/.1),0 5px 16px rgb(0 0 0/.22);animation:rise .32s cubic-bezier(.2,.8,.3,1) both;cursor:text}
+.talk .agent{align-self:flex-end;background:#ffd95a;color:#111214;border-bottom-right-radius:5px;cursor:pointer}
+.open .talk .agent,.intro .talk .agent,.melts .talk .agent{align-self:flex-start;border-bottom-right-radius:16px;border-bottom-left-radius:5px;cursor:text}
+.talk .person{align-self:flex-end;display:flex;align-items:flex-end;gap:9px;padding-right:10px;background:#111214;border-bottom-right-radius:5px}
+.tick{flex:none;width:17px;height:15px;color:rgb(255 255 255/.5);transition:color .3s}
+.tick path+path{stroke-dasharray:14;stroke-dashoffset:14;transition:stroke-dashoffset .3s .1s}
+.read .tick{color:#ffd95a}
+.read .tick path+path{stroke-dashoffset:0}
+.tick svg,.fold svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.talk .leaves{animation:leave .26s ease-in both}
+.card{position:relative;z-index:1;flex:none;display:none;padding:5px 6px 6px 16px;border-radius:18px;background:#111214;box-shadow:0 0 0 1px rgb(255 255 255/.1),0 5px 20px rgb(74 34 0/.26),0 0 18px rgb(255 176 32/.34)}
+.open .card,.intro .card{display:block;transform-origin:92% 100%;animation:rise .26s cubic-bezier(.2,.8,.3,1)}
+.melts .card{display:block;transform-origin:calc(100% - 24px) calc(100% - 24px);animation:melt .26s cubic-bezier(.5,0,.9,.6) both}
+.state{display:flex;align-items:center;gap:7px;height:28px;font-size:12px;color:rgb(255 255 255/.6)}
+.state i{width:6px;height:6px;border-radius:50%;background:#ffb020;flex:none}
+.listening .state i,.waiting .state i{background:#ffd95a;box-shadow:0 0 8px 1px #ffb020}
+.away .state i{background:rgb(255 255 255/.34)}
+.long,.intro .short{display:none}
+.intro .long{display:inline}
+.fold{margin-left:auto;width:36px;height:26px;padding:5px 10px;border-radius:9px;color:rgb(255 255 255/.55);cursor:pointer;transition:background .2s,color .2s}
+.fold:hover,.fold:focus-visible{background:rgb(255 255 255/.12);color:#fff}
 .line{display:flex;align-items:flex-end;gap:8px}
-textarea{flex:1;min-width:0;resize:none;outline:none;padding:7px 0;height:36px;max-height:132px;font-size:15px;line-height:22px;overflow-y:auto;scrollbar-width:none;caret-color:#ffd95a;user-select:text;cursor:text}
+textarea{flex:1;min-width:0;resize:none;outline:none;padding:7px 0;height:36px;max-height:132px;font-size:15px;line-height:22px;overflow-y:auto;scrollbar-width:none;caret-color:#ffd95a;cursor:text}
 textarea::placeholder{color:rgb(255 255 255/.5)}
 .send{flex:none;width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:rgb(255 255 255/.09);cursor:pointer;transition:background .2s}
 .send svg{width:19px;height:19px;transform:rotate(90deg)}
@@ -31,75 +67,77 @@ textarea::placeholder{color:rgb(255 255 255/.5)}
 .send .ink{fill:rgb(255 255 255/.5);transition:fill .2s}
 .full .send{background:#ffd95a}
 .full .send .ink{fill:#111214}
-.state{display:flex;align-items:center;gap:7px;padding:1px 0 9px;font-size:12px;color:rgb(255 255 255/.6)}
-.state i{width:6px;height:6px;border-radius:50%;background:#ffb020;flex:none}
-.listening .state i,.waiting .state i{background:#ffd95a;box-shadow:0 0 8px 1px #ffb020}
-.away .state i{background:rgb(255 255 255/.34)}
-.grip{pointer-events:auto;cursor:pointer;padding:9px 20px 5px;outline:none;animation:in .3s ease-out}
-.open .grip,.intro .grip{display:none}
-.grip i{display:block;width:64px;height:5px;border-radius:3px;background:linear-gradient(90deg,#ff9410,#ffd95a 50%,#ff9410);box-shadow:0 1px 5px rgb(120 60 0/.35),0 0 14px 1px rgb(255 176 32/.7);transition:width .22s,box-shadow .22s}
-.grip:hover i,.grip:focus-visible i{width:96px;box-shadow:0 1px 5px rgb(120 60 0/.35),0 0 20px 4px rgb(255 196 64/.9)}
-.aside .card,.aside .grip{pointer-events:none}
-@keyframes in{from{opacity:0}}
-@keyframes flare{0%{opacity:0}22%{opacity:.85}100%{opacity:0}}
+button{outline:none}
+.send:focus-visible{box-shadow:0 0 0 2px #ffd95a}
 @keyframes rise{from{opacity:0;transform:translateY(12px) scale(.97)}}
-@keyframes melt{to{opacity:0;transform:translateY(8px) scale(.18,.1)}}
-@keyframes leave{to{opacity:0;transform:translateY(-6px)}}
-@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}.flare.on{animation:none}}
-@media print{:host{display:none!important}}
+@keyframes melt{to{opacity:0;transform:scale(.14)}}
+@keyframes leave{to{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}}
 `;
 
 const WORDS = {
   placeholder: 'Tell your agent…',
-  open: 'Tell your agent something',
+  open: 'Talk to your agent',
+  fold: 'Fold the chat away',
   send: 'Send',
+  // In a word, and in the sentence that the introduction shows.
   state: {
-    listening: 'Your agent is listening',
-    waiting: 'Your agent waits while you write',
-    working: 'Your agent reads this before its next step',
-    away: 'Your agent reads this when it comes back',
+    listening: ['Listening', 'Your agent is listening'],
+    waiting: ['Waiting for you', 'Your agent waits while you write'],
+    working: ['Working', 'Your agent reads this before its next step'],
+    away: ['Away', 'Your agent reads this when it comes back'],
   },
   sent: 'Sent',
-  read: 'Your agent has read this',
+  read: 'Read',
 };
 
-function attachGuide({css, shape, words, limit, binding, pause}, createCursor) {
+function attachGuide({css, chatCss, shape, words, limit, binding, pause}, createCursor) {
   // Always `document`, never a copy: a pop-up keeps its window while another document moves in.
   if (window.top !== window || document.contentType !== 'text/html') return;
   globalThis.pwGuide?.({gone: true});
   const tell = message => globalThis[binding](JSON.stringify(message));
 
   const make = (name, attributes = {}, ...children) => {
-    const node = document.createElement(name);
+    const node = /^(svg|path)$/.test(name) ? document.createElementNS('http://www.w3.org/2000/svg', name)
+      : document.createElement(name);
     for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
     node.append(...children);
     return node;
   };
+  const icon = (width, height, ...lines) => make('svg', {viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true'},
+    ...lines.map(d => make('path', {d})));
   const host = make('x-pw-guide');
   host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;display:block!important;'
     + 'pointer-events:none!important;z-index:2147483647!important;contain:strict!important';
   const root = host.attachShadow({mode: 'closed'});
   const flare = make('div', {class: 'flare'});
+  const frame = make('iframe', {title: words.open});
+  const count = make('b');
+  const button = make('button', {class: 'button', type: 'button', 'aria-label': words.open}, createCursor(document, shape), count);
+  const all = make('div', {class: 'working'}, make('div', {class: 'light'}), flare, frame, button);
+  root.append(all);
+
+  // This part moves into the frame, and moves again when a page throws the frame out.
   const talk = make('ol', {class: 'talk', role: 'log', 'aria-live': 'polite'});
+  const past = make('div', {class: 'past'}, talk);
   const field = make('textarea', {rows: 1, maxlength: limit, dir: 'auto', placeholder: words.placeholder,
     'aria-label': words.open, autocomplete: 'off'});
   const send = make('button', {class: 'send', type: 'button', 'aria-label': words.send}, createCursor(document, shape));
-  const label = make('span');
-  const card = make('div', {class: 'card'}, make('div', {class: 'line'}, field, send),
-    make('p', {class: 'state'}, make('i'), label));
-  const grip = make('button', {class: 'grip', type: 'button', 'aria-label': words.open}, make('i'));
-  const box = make('div', {class: 'box'}, talk, card, grip);
-  const all = make('div', {class: 'working'}, make('div', {class: 'light'}), flare, box);
-  root.append(all);
-  const is = (name, on) => all.classList.toggle(name, on);
+  const fold = make('button', {class: 'fold', type: 'button', 'aria-label': words.fold, title: words.fold}, icon(16, 16, 'M3 5.5 8 10.5 13 5.5'));
+  const short = make('span', {class: 'short'});
+  const long = make('span', {class: 'long'});
+  const state = make('div', {class: 'state'}, make('i'), short, long, fold);
+  const card = make('div', {class: 'card'}, state, make('div', {class: 'line'}, field, send));
+  const chat = make('div', {class: 'chat working'}, past, card);
+  const is = (name, on) => { for (const node of [all, chat]) node.classList.toggle(name, on); };
 
   let act = '';           // what the agent does right now: 'mouse', 'keys', 'script' or nothing
-  let text = '';          // what the person has typed; `field.value` only counts after a real key
-  let expected = false;   // a real key, a paste or dictation is about to change the field
   let writing = false;    // the person has started a message
-  let last = -Infinity;   // when they last did something in the box
-  let mine = false;       // their place is in the box, also when the agent or a new page has the focus
+  let last = -Infinity;   // when they last did something in the chat
+  let mine = false;       // their place is in the chat, also when the agent or a new page has the focus
   let before = null;      // what had the focus in the page before they came here
+  let hushed = false;     // the page has not been told that the focus went into the chat
+  let opened = false;     // this press of the mouse has opened the chat
   let told = false;       // the agent's process has said whether the person was writing on the last page
   const early = [];       // the keys until then
   const born = performance.now();
@@ -107,7 +145,7 @@ function attachGuide({css, shape, words, limit, binding, pause}, createCursor) {
   let intro = false;
   let over = false;
   let heard = performance.now();
-  let patience = 250;     // how long a page that threw the box out is left alone
+  let patience = 250;     // how long a page that threw the chat out is left alone
   let shone = -Infinity;
 
   const isOpen = () => all.classList.contains('open');
@@ -117,15 +155,18 @@ function attachGuide({css, shape, words, limit, binding, pause}, createCursor) {
   const since = moment => performance.now() - moment;
   const report = active => {
     if (active) last = performance.now();
-    writing = active || writing && isOpen() && !!text;
-    tell({type: 'draft', text, open: isOpen(), focused: mine, active: !!active});
+    writing = active || writing && isOpen() && !!field.value;
+    tell({type: 'draft', text: field.value, open: isOpen(), focused: mine, active: !!active});
   };
   const fit = () => {
     field.style.height = '36px';
     field.style.height = Math.min(field.scrollHeight || 36, 132) + 'px';
-    is('full', !!text.trim());
+    is('full', !!field.value.trim());
   };
-  const write = value => { text = value; if (field.value !== value) field.value = value; fit(); };
+  // The frame is as tall as what is in it, so the rest of the page can be clicked.
+  const size = () => {
+    frame.style.height = talk.offsetHeight + 28 + (card.offsetHeight ? card.offsetHeight + 40 : 74) + 'px';
+  };
   const enter = () => {
     mine = true;
     if (act === 'keys') return;  // they go to whatever has the focus
@@ -135,86 +176,80 @@ function attachGuide({css, shape, words, limit, binding, pause}, createCursor) {
   const leave = () => {
     if (!inside()) return;
     field.blur();
+    window.focus();
     if (before?.isConnected) before.focus?.({preventScroll: true});
   };
   const melt = name => {
     is(name, false);
     is('melts', true);
-    setTimeout(() => is('melts', false), 280);
+    setTimeout(() => is('melts', false), 260);
   };
-  const show = () => { is('intro', false); is('open', true); fit(); enter(); report(true); };
-  const hide = () => { mine = false; leave(); if (isOpen()) melt('open'); report(); };
+  const show = () => { is('melts', false); is('intro', false); is('open', true); fit(); enter(); report(true); };
+  const hide = () => {
+    mine = false;
+    leave();
+    if (isOpen()) { melt('open'); setTalk([]); }
+    report();
+  };
   const submit = () => {
-    const message = text.trim();
+    const message = field.value.trim();
     if (!message) return;
-    write('');
+    field.value = '';
+    fit();
     last = performance.now();
+    past.scrollTop = 0;
     tell({type: 'send', text: message});
     enter();
     report();
   };
 
-  // Every event that belongs to the box ends here, before the page's own listeners run: this
-  // code is there first. So the page cannot follow what is typed, its shortcuts and focus traps
-  // do not react, and an open menu stays open. The box itself is worked from here as well.
-  const buttonAt = event => (event.clientX || event.clientY
-    ? root.elementFromPoint(event.clientX, event.clientY) : root.activeElement)?.closest('button');
+  // What happens in the frame. The page hears nothing of it.
   const handle = {
     pointerdown: () => {
       if (!inside()) before = document.activeElement;
       mine = true;
-      if (isNew()) show();
+      opened = !isOpen();  // they pressed the introduction, or something the agent said
+      if (opened) show();
     },
     // A button leaves the focus where it is, and the agent's keys need it for a moment.
-    mousedown: event => { if (buttonAt(event) || act === 'keys') event.preventDefault(); },
+    mousedown: event => { if (opened || act === 'keys' || event.target.closest('button')) event.preventDefault(); },
     click: event => {
-      const button = buttonAt(event);
-      if (button === grip) show();
-      else if (button === send) submit();
+      const pressed = event.target.closest('button');
+      if (pressed === fold) hide();
+      else if (pressed === send) submit();
     },
-    beforeinput: event => {
-      if (act === 'keys') return event.preventDefault();
-      expected = true;  // the change follows at once, or not at all
-      setTimeout(() => { expected = false; });
-    },
-    input: () => {
-      // A page can change the field that has the focus, with document.execCommand. That does not count.
-      if (!expected) return write(text);
-      expected = false;
-      text = field.value;
-      fit();
-      report(true);
-    },
+    input: () => { fit(); report(true); },
     keydown: event => {
       if (act === 'keys') return event.preventDefault();
       if (event.isComposing) return;
       if (event.key === 'Tab') setTimeout(() => { mine = inside(); });
-      const does = event.key === 'Escape' ? hide
-        : event.key !== 'Enter' ? null
-          : root.activeElement === grip ? show
-            : event.shiftKey ? null : submit;
-      if (does) { event.preventDefault(); does(); }
+      else if (event.key === 'Escape') hide();
+      else if (event.target === field) {
+        if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit(); }
+      } else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.target.closest('button')) field.focus();
     },
     focus: () => { mine = true; if (isNew()) show(); else if (!over) report(); },
     blur: () => {
-      if (!act) setTimeout(() => { if (inFrame()) mine = false; });  // they clicked into it
+      if (!act) setTimeout(() => { if (inFrame()) mine = false; });  // they clicked into another one
       if (!over) report();
     },
   };
+  const onChat = event => handle[event.type](event);
 
-  // The box itself takes a moment to appear on a new page.
-  const keep = event => {
+  // Does with a key what the field would have done with it.
+  const type = event => {
     const {key} = event;
-    if (event.metaKey || event.ctrlKey) return;
+    if (event.metaKey || event.ctrlKey || key.length > 1 && !/^(Enter|Backspace|Escape)$/.test(key)) return;
     event.preventDefault();
     if (key === 'Escape') return hide();
     if (key === 'Enter' && !event.shiftKey) return submit();
-    write(key === 'Backspace' ? [...text].slice(0, -1).join('')
-      : text + (key === 'Enter' ? '\n' : key.length === 1 ? key : ''));
-    report(true);
+    const {value, selectionStart: from, selectionEnd: to} = field;
+    const back = key === 'Backspace' && from === to ? [...value.slice(0, from)].at(-1)?.length || 0 : 0;
+    field.setRangeText(key === 'Backspace' ? '' : key === 'Enter' ? '\n' : key, from - back, to, 'end');
+    handle.input();
   };
   // The agent clicked somewhere, or a new page came, and the person just writes on. Then the key
-  // is for the box, not for the page.
+  // is for the chat, not for the page. The chat itself takes a moment to appear on a new page.
   const writeOn = event => {
     const {key = '', metaKey, ctrlKey} = event;
     const writes = key.length === 1 ? key === 'v' || !metaKey && !ctrlKey
@@ -222,62 +257,85 @@ function attachGuide({css, shape, words, limit, binding, pause}, createCursor) {
     if (!writes || act === 'keys' || told && !(mine && isOpen() && since(last) < 120000)) return;
     if (!host.isConnected && (ready === document || since(born) > (told ? 10000 : 1000))) return;
     event.stopImmediatePropagation();
-    if (host.isConnected) {
-      enter();  // the letter follows the focus
-      handle.keydown(event);
-    } else if (told) {
-      keep(event);
-    } else {
+    if (!told) {
       event.preventDefault();
       early.push(event);
+      return;
     }
+    if (host.isConnected) enter();
+    type(event);
   };
+  // This code is there before the page's own. What has to do with the chat ends here, so the
+  // page's shortcuts and focus traps do not react, and an open menu stays open.
   const onEvent = event => {
-    if (event.target === host) {
+    const {target, type: name} = event;
+    if (target === host) {
       event.stopImmediatePropagation();
-      if (event.isTrusted) handle[event.type]?.(event);
-    } else if (event.isTrusted && event.type === 'keydown') {
+      if (!event.isTrusted) return;
+      if (name === 'mousedown') event.preventDefault();
+      else if (name === 'click') show();
+    } else if (target === window && (name === 'blur' ? inside() : name === 'focus' && hushed)) {
+      event.stopImmediatePropagation();
+      hushed = name === 'blur';
+    } else if (event.isTrusted && name === 'keydown') {
       writeOn(event);
-    } else if (event.isTrusted && event.type === 'pointerdown' && !act) {
+    } else if (event.isTrusted && name === 'pointerdown' && !act) {
       mine = false;
-      if (isOpen() && !text.trim()) hide();  // a click on the page puts an empty box away
     }
   };
-  const EVENTS = ('keydown keypress keyup beforeinput input change compositionstart compositionupdate compositionend '
-    + 'paste copy cut focus blur focusin focusout pointerdown pointerup mousedown mouseup click dblclick auxclick '
-    + 'contextmenu dragenter dragover drop selectstart').split(' ');
+  const EVENTS = ('keydown keypress keyup focus blur focusin focusout pointerdown pointerup mousedown mouseup '
+    + 'click dblclick auxclick contextmenu').split(' ');
   const PASSIVE = ['wheel', 'touchstart', 'touchmove', 'touchend'];
 
   const lines = new Map();
-  const setTalk = wanted => {
+  function setTalk(wanted) {
     for (const [id, node] of lines) {
       if (wanted.some(line => line.id === id)) continue;
       lines.delete(id);
       node.classList.add('leaves');
-      setTimeout(() => node.remove(), 450);
+      setTimeout(() => node.remove(), 260);
     }
-    for (const {id, from, text: said, read} of wanted) {
+    let next = null;  // from the last to the first: older lines can come later, when the chat opens
+    for (const {id, from, text, read} of [...wanted].reverse()) {
       let node = lines.get(id);
       if (!node) {
-        node = make('li', {class: from, dir: 'auto'}, make('span', {}, said));
-        if (from === 'person') node.append(make('small'));
+        node = make('li', {class: from, dir: 'auto'}, make('span', {}, text));
+        // One tick: sent. Two: your agent has read it.
+        if (from === 'person') node.append(make('i', {class: 'tick', role: 'img'}, icon(17, 11, 'M1 5.9 4.3 9.2 11 1.6', 'M8.2 8.2 9.2 9.2 16 1.6')));
         lines.set(id, node);
-        talk.append(node);
+        talk.insertBefore(node, next);
       }
-      if (from === 'person') node.lastChild.textContent = read ? words.read : words.sent;
+      next = node;
+      if (from !== 'person') continue;
+      node.classList.toggle('read', !!read);
+      for (const name of ['aria-label', 'title']) node.lastChild.setAttribute(name, read ? words.read : words.sent);
     }
-  };
+    is('speaks', lines.size > 0);
+  }
 
   // The agent's process says something every minute. If it is gone, so is the light.
   const alone = () => performance.now() - heard > 150000;
+  const sheet = (view, text) => {  // a style sheet belongs to one document
+    const made = new view.CSSStyleSheet();
+    made.replaceSync(text);
+    return [made];
+  };
   const place = () => {
     if (over || alone() || ready !== document || !document.documentElement || document.contentType !== 'text/html') return;
     if (host.isConnected && host.ownerDocument === document) return;
     document.documentElement.append(host);
-    const sheet = new CSSStyleSheet();  // a style sheet belongs to one document
-    sheet.replaceSync(css);
-    root.adoptedStyleSheets = [sheet];
+    root.adoptedStyleSheets = sheet(window, css);
     for (const node of [document, document.documentElement]) changes.observe(node, {childList: true});
+    // A page that is locked into a sandbox keeps us out of the frame as well. Then there is only the light.
+    const inner = frame.contentDocument;
+    is('mute', !inner);
+    if (!inner) return;
+    const view = frame.contentWindow;
+    inner.adoptedStyleSheets = sheet(view, chatCss);
+    inner.body.append(chat);
+    for (const type of Object.keys(handle)) view.addEventListener(type, onChat, true);
+    const sizes = new view.ResizeObserver(size);
+    for (const node of [talk, card]) sizes.observe(node);
     fit();
     // The page of the setup has a field of its own. Two at once would only confuse.
     if (!intro || document.querySelector('meta[name="browser-sense"][content="hello"]')) return;
@@ -288,8 +346,8 @@ function attachGuide({css, shape, words, limit, binding, pause}, createCursor) {
       intro = false;
     }, 6000);
   };
-  // The box steps aside when the agent points at something under it, and only then.
-  const covers = point => !point || [card, grip].some(part => {
+  // The chat steps aside when the agent points at something under it, and only then.
+  const covers = point => !point || [frame, button].some(part => {
     const {left, right, top, bottom} = part.getBoundingClientRect();
     return point.x >= left - 1 && point.x <= right + 1 && point.y >= top - 1 && point.y <= bottom + 1;
   });
@@ -313,27 +371,30 @@ function attachGuide({css, shape, words, limit, binding, pause}, createCursor) {
     }
     if (message.mode) {
       for (const mode of Object.keys(words.state)) is(mode, mode === message.mode);
-      label.textContent = words.state[message.mode];
+      [short.textContent, long.textContent] = words.state[message.mode];
+      state.title = long.textContent;
     }
     if (message.talk) setTalk(message.talk);
+    if ('unseen' in message) count.textContent = message.unseen || '';
     if ('hidden' in message) host.style.setProperty('opacity', message.hidden ? '0' : '1', 'important');
     if (message.intro) intro = true;
     if (message.draft) {
-      write(message.draft.text);
+      field.value = message.draft.text;
+      fit();
       if (message.draft.open) is('open', true);
       mine = message.draft.open && message.draft.focused;
       last = performance.now() - message.draft.idle;
     }
     if ('draft' in message) {
       told = true;
-      if (mine) early.forEach(keep);
+      if (mine) early.forEach(type);
     }
     place();
     if ('act' in message) {
       act = message.act;
       is('aside', act === 'script' || act === 'mouse' && covers(message.at));
       if (act) { shine(); leave(); }
-      // Keys in a frame do not pass by here, so the person gets the focus back at once.
+      // Keys in a frame of the page do not pass by here, so the person gets the focus back at once.
       else if (mine && isOpen() && inFrame()) enter();
     }
   };
@@ -372,6 +433,6 @@ function attachGuide({css, shape, words, limit, binding, pause}, createCursor) {
   tell({type: 'ready'});
 }
 
-const guideSource = options => `(${attachGuide})(${JSON.stringify({css: CSS, shape, words: WORDS, ...options})}, ${createCursor})`;
+const guideSource = options => `(${attachGuide})(${JSON.stringify({css: CSS, chatCss: CHAT_CSS, shape, words: WORDS, ...options})}, ${createCursor})`;
 
-module.exports = {CSS, WORDS, attachGuide, guideSource};
+module.exports = {CSS, CHAT_CSS, WORDS, attachGuide, guideSource};

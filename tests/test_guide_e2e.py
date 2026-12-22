@@ -1,6 +1,6 @@
-"""Opt-in live tests for the light and the message box in the page: `python3 scripts/e2e.py guide`.
+"""Opt-in live tests for the light and the chat in the page: `python3 scripts/e2e.py guide`.
 
-The box is only shown in windows that someone can see. These tests switch it on in a headless
+The chat is only shown in windows that someone can see. These tests switch it on in a headless
 browser, and `person.js` plays the person with real mouse and key events.
 """
 
@@ -41,7 +41,7 @@ class GuideE2E(unittest.TestCase):
 
     def setUp(self):
         self.live.run("notes")
-        self.person("if (await look()) { await openBox(); for (const _ of await typed()) await press('Backspace'); await press('Escape'); }")
+        self.person("if (await part(node => node.nodeName === 'TEXTAREA')) { await openBox(); for (const _ of await typed()) await press('Backspace'); await press('Escape'); }")
         self.ok("goto", self.page_url)
         self.eventually(lambda: self.look(), "the box did not appear")
 
@@ -85,6 +85,7 @@ class GuideE2E(unittest.TestCase):
 
     def test_a_note_comes_before_the_agents_next_step(self):
         self.tell("Not that one 👋 take the window seat")
+        self.assertEqual(self.look()["talk"][-1], ["person", "Not that one 👋 take the window seat"])
         refused = self.live.run("click", "#pay")
         self.assertEqual(refused.returncode, 4, refused.stderr)
         self.assertIn("Not done: `click`", refused.stderr)
@@ -99,7 +100,7 @@ class GuideE2E(unittest.TestCase):
         self.assertEqual([item["text"] for item in note["notes"]], ["Not that one 👋 take the window seat"])
         self.assertRegex(note["notes"][0]["at"], r"^20\d\d-\d\d-\d\dT")
         self.assertEqual(json.loads(self.ok("notes")), {"status": "none", "notes": [], "earlier": note["notes"]})
-        self.eventually(lambda: "has read this" in str(self.look()["talk"]), "the box never said that it was read")
+        self.eventually(lambda: self.look()["talk"][-1][0] == "person read", "the second tick never came")
         self.ok("click", "#pay")
         self.assertIn('"paid"', self.paid())
 
@@ -136,7 +137,7 @@ class GuideE2E(unittest.TestCase):
     def test_a_note_wakes_an_agent_that_waits_for_nothing_else(self):
         waiting = self.live.spawn("listen", "next", "--timeout", "40s")
         self.eventually(lambda: "listening" in self.look()["is"], "the box never said that the agent listens")
-        self.assertEqual(self.look()["says"], "Your agent is listening")
+        self.assertEqual(self.look()["says"], "Listening")
         started = time.monotonic()
         self.tell("I am done, go on")
         output, error = waiting.communicate(timeout=20)
@@ -170,9 +171,28 @@ class GuideE2E(unittest.TestCase):
         self.tell("Which seat is it?")
         self.ok("notes")
         self.assertIn("Shown", self.ok("say", "14A, by the <b>window</b>."))
-        shown = self.eventually(lambda: [line for line in self.look()["talk"] if line[0] == "agent"], "no answer in the page")
-        self.assertEqual(shown, [["agent", "14A, by the <b>window</b>."]])
+        self.eventually(lambda: self.look()["talk"][-1] == ["agent", "14A, by the <b>window</b>."], "no answer in the page")
         self.assertNotIn("14A", self.ok("eval", "() => document.documentElement.outerHTML + document.body.innerText"))
+
+    def test_the_chat_folds_into_one_button(self):
+        self.tell("Which seat is it?")
+        self.ok("notes")
+        self.person("await click(...await middle(node => className(node) === 'fold')); await wait(500)")
+        folded = self.look()
+        self.assertEqual(("open" in folded["is"], folded["talk"], folded["unseen"], folded["focused"]), (False, [], "", "BODY"))
+        self.ok("say", "14A")
+        self.eventually(lambda: self.look()["unseen"] == "1", "the button does not say that there is an answer")
+        self.assertEqual(self.look()["talk"], [["agent", "14A"]])
+        # A press on the answer opens the chat again, with all that was said.
+        self.person("await click(...await middle(node => className(node) === 'agent')); await write('Good'); await wait(300)")
+        now = self.look()
+        self.assertEqual(("open" in now["is"], now["unseen"], now["typed"]), (True, "", "Good"))
+        self.assertEqual(now["talk"][-2:], [["person read", "Which seat is it?"], ["agent", "14A"]])
+        # It stays while they use the page, and only the fold button puts it away.
+        self.person("await click(200, 200); await wait(300)")
+        self.assertIn("open", self.look()["is"])
+        self.person("await click(...await middle(node => className(node) === 'fold')); await wait(500); await click(...await middle(node => className(node) === 'button'))")
+        self.assertEqual(self.look()["typed"], "Good")
 
     # -- the agent's own hands ---------------------------------------------
 
@@ -198,7 +218,7 @@ class GuideE2E(unittest.TestCase):
 
     def test_a_scripted_replacement_reaches_a_field_under_the_box(self):
         self.ok("eval", "() => { const field = document.createElement('input'); field.id = 'low'; field.value = 'old';"
-                        " field.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:60px;width:100%;z-index:5';"
+                        " field.style.cssText = 'position:fixed;right:0;bottom:0;height:60px;width:340px;z-index:5';"
                         " document.body.append(field); }")
         self.person("await openBox()")
         time.sleep(8.2)
@@ -208,11 +228,12 @@ class GuideE2E(unittest.TestCase):
     # -- the page ----------------------------------------------------------
 
     def test_a_page_cannot_read_or_write_a_note(self):
-        self.person("await openBox(); await write('secret')")
-        self.ok("eval", "() => { window.seenBefore = window.seen.length; return 1; }")
-        tried = json.loads(self.live.run("--raw", "eval", "() => window.attack()").stdout)
-        self.assertEqual((tried["root"], tried["names"], tried["selected"]), ("null", [], ""))
+        self.ok("say", "The code is 7391")
+        self.person("await openBox(); await write('secret'); await wait(200); await select()")
+        tried = json.loads(self.live.run("--raw", "eval", "() => window.attack(['secret', '7391'])").stdout)
+        self.assertEqual((tried["root"], tried["names"], tried["frames"], tried["stolen"]), ("null", [], 0, []))
         now = self.look()
+        self.assertEqual(now["talk"][-1], ["agent", "The code is 7391"])
         self.assertEqual(now["typed"], "secret")
         seen = self.ok("eval", "() => JSON.stringify(window.seen)")
         for letter in "secrt":
@@ -255,6 +276,12 @@ class GuideE2E(unittest.TestCase):
         self.assertEqual((now["typed"], "open" in now["is"]), ("half a thought", True))
         self.person("await write(', now whole'); await press('Enter')")
         self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], "half a thought, now whole")
+
+    def test_a_page_in_a_sandbox_has_the_light_and_no_chat(self):
+        self.ok("goto", self.page_url + "?sandboxed")
+        self.assertIn("mute", self.eventually(lambda: self.look(), "no light")["is"])
+        self.ok("click", "#pay")
+        self.assertIn('"paid"', self.paid())
 
     def test_pictures_and_snapshots_show_only_the_page(self):
         self.person("await openBox(); await write('hello')")
