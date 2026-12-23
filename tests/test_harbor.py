@@ -49,6 +49,10 @@ class HarborTests(unittest.TestCase):
         self.assertNotIn("concurrency", text, "a cancelled run is reported too")
         self.assertNotIn("uses:", text, "a stranger starts this, so it runs nothing but one command")
 
+    def test_the_portfolio_only_has_to_change_the_number_of_a_big_fleet(self):
+        self.assertEqual(44, harbor.MOST, "the portfolio knows this number too: src/app/harbor.svg/route.ts")
+        self.assertEqual(harbor.harbor(1240), harbor.harbor(harbor.MOST).replace("44 boats", "1,240 boats"))
+
     def test_the_same_stars_draw_the_same_picture(self):
         self.assertEqual(harbor.harbor(7), harbor.harbor(7))
 

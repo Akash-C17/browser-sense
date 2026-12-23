@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Draw the harbor for the README: one boat for each star, in a picture that moves by itself.
+"""Draw the harbor for the README: one boat for each star, in pictures that move by themselves.
 
-    python3 scripts/harbor.py 128 > website/harbor.svg
+    python3 scripts/harbor.py website 128
+
+This draws website/harbor.svg for 128 stars, and website/boats/ with a picture for every number
+of boats. The README asks the portfolio for its picture. That counts the stars when somebody looks,
+and answers with the right one of these (src/app/harbor.svg/route.ts in Veer376/portfolio).
 
 GitHub shows pictures without their scripts, so everything here moves with CSS, and the light
 cannot follow a mouse. It tells a short story instead: the lamp goes on, the boats light up one by
 one, and the light finds the next one and brings it in. The land is lighthouse.svg, and the rest is
-drawn here. The Website workflow runs this after every star and
-every few minutes, as far as GitHub lets it.
+drawn here.
 """
 import base64
 import math
@@ -250,4 +253,7 @@ def harbor(stars):
 
 
 if __name__ == "__main__":
-    print(harbor(int(sys.argv[1])), end="")
+    site, stars = Path(sys.argv[1]), int(sys.argv[2])
+    (site / "boats").mkdir(exist_ok=True)
+    for name, count in (("harbor", stars), *((f"boats/{count}", count) for count in range(MOST + 1))):
+        (site / f"{name}.svg").write_text(harbor(count), encoding="utf-8")
