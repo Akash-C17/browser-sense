@@ -1,6 +1,6 @@
 // Written by scripts/brand.cjs from the skill's own cursor. Change it there.
 {
-  const shape = {"grid":38,"size":36,"tip":2.6,"body":"M3.52 8.11A3.6 3.6 0 0 1 8.11 3.52L31.58 11.83A4.6 4.6 0 0 1 31.27 20.59L24.66 22.44A3.2 3.2 0 0 0 22.44 24.66L20.59 31.27A4.6 4.6 0 0 1 11.83 31.58Z","rim":2.5,"ink":"#111214","light":[[0,"#ff8a00",0],[0.3,"#ff9f1c",0.9],[0.52,"#ffd95a",1],[0.64,"#fffbe8",1],[0.8,"#ffd95a",0.75],[1,"#ffd95a",0]]};
+  const shape = {"grid":38,"size":25,"tip":2.6,"body":"M3.52 8.11A3.6 3.6 0 0 1 8.11 3.52L31.58 11.83A4.6 4.6 0 0 1 31.27 20.59L24.66 22.44A3.2 3.2 0 0 0 22.44 24.66L20.59 31.27A4.6 4.6 0 0 1 11.83 31.58Z","rim":2.5,"ink":"#111214","light":[[0,"#ff8a00",0],[0.3,"#ff9f1c",0.9],[0.52,"#ffd95a",1],[0.64,"#fffbe8",1],[0.8,"#ffd95a",0.75],[1,"#ffd95a",0]]};
   const createCursor = function createCursor(document, shape) {
   const make = (name, attributes, ...children) => {
     const node = document.createElementNS('http://www.w3.org/2000/svg', name);

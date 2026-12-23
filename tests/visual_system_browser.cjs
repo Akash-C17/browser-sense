@@ -24,7 +24,7 @@ async function run() {
       const style = document.createElement('style');
       style.textContent = ${JSON.stringify(motion('x-pw-action-cursor'))};
       const cursor = document.createElement('x-pw-action-cursor');
-      cursor.style.cssText = 'position:fixed;left:50px;top:50px;width:36px;height:36px;visibility:hidden';
+      cursor.style.cssText = 'position:fixed;left:50px;top:50px;width:25px;height:25px;visibility:hidden';
       cursor.append((${createCursor})(document, ${JSON.stringify(shape)}));
       root.append(style, cursor);
       document.body.append(host);

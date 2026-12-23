@@ -3,7 +3,7 @@
 // copies this shape to the website, the favicon and the icons.
 const shape = Object.freeze({
   grid: 38,   // the viewBox is grid x grid
-  size: 36,   // CSS pixels in the browser
+  size: 25,   // CSS pixels in the browser
   tip: 2.6,   // how far the point is from the top left corner, both ways
   body: 'M3.52 8.11A3.6 3.6 0 0 1 8.11 3.52L31.58 11.83A4.6 4.6 0 0 1 31.27 20.59L24.66 22.44A3.2 3.2 0 0 0 22.44 24.66L20.59 31.27A4.6 4.6 0 0 1 11.83 31.58Z',
   rim: 2.5,
