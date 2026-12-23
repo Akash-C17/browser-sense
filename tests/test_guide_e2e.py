@@ -25,8 +25,8 @@ PERSON = (Path(__file__).parent / "person.js").read_text(encoding="utf-8")
 SKILL = (Path(__file__).parents[1] / "skills/browser-sense/SKILL.md").read_text(encoding="utf-8")
 
 
-@unittest.skipUnless(E2E, "Opt-in browser E2E (BROWSER_SENSE_E2E=1)")
-class GuideE2E(unittest.TestCase):
+class ChatE2E(unittest.TestCase):
+    """A browser with the chat, and a person who writes in it. The tests are in the classes below."""
     live: LiveSession
 
     @classmethod
@@ -87,6 +87,9 @@ class GuideE2E(unittest.TestCase):
     def paid(self) -> str:
         return self.ok("eval", "() => document.getElementById('paid').textContent")
 
+
+@unittest.skipUnless(E2E, "Opt-in browser E2E (BROWSER_SENSE_E2E=1)")
+class GuideE2E(ChatE2E):
     # -- the person goes first ---------------------------------------------
 
     def test_a_note_comes_before_the_agents_next_step(self):
@@ -105,7 +108,9 @@ class GuideE2E(unittest.TestCase):
         self.assertEqual(note["status"], "note")
         self.assertEqual([item["text"] for item in note["notes"]], ["Not that one 👋 take the window seat"])
         self.assertRegex(note["notes"][0]["at"], r"^20\d\d-\d\d-\d\dT")
-        self.assertEqual(json.loads(self.ok("notes")), {"status": "none", "notes": [], "earlier": note["notes"]})
+        again = json.loads(self.ok("notes"))
+        self.assertEqual((again["status"], again["notes"]), ("none", []))
+        self.assertEqual(again["earlier"][-1:], note["notes"])  # after those of the tests before this one
         self.eventually(lambda: self.look()["talk"][-1][0] == "person read", "the second tick never came")
         self.ok("click", "#pay")
         self.assertIn('"paid"', self.paid())
@@ -286,29 +291,6 @@ class GuideE2E(unittest.TestCase):
         self.person("await write(', now whole'); await press('Enter')")
         self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], "half a thought, now whole")
 
-    def test_the_setup_page_teaches_the_real_chat(self):
-        """The commands that references/setup.md tells the agent to run."""
-        website = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(
-            QuietHandler, directory=str(Path(__file__).parents[1] / "website")))
-        threading.Thread(target=website.serve_forever, daemon=True).start()
-        self.addCleanup(website.server_close)
-        self.addCleanup(website.shutdown)
-        self.ok("goto", f"http://127.0.0.1:{website.server_port}/setup/")
-        self.assertIn("intro", self.eventually(self.look, "the box did not appear")["is"])
-        time.sleep(7)  # everywhere else the introduction folds itself away
-        self.assertIn("intro", self.look()["is"])
-        shown = "() => ['chrome', 'here', 'nobody', 'there'].filter(id => !document.getElementById(id).hidden).join()"
-        self.assertIn('"here,there"', self.ok("eval", shown))
-
-        self.tell("hi")
-        note = json.loads(self.ok("listen", "next", "--timeout", "20s"))
-        self.assertEqual((note["status"], note["notes"][0]["text"]), ("note", "hi"))
-        self.ok("click", "#mark")
-        self.ok("say", "Hi, I heard you.")
-        self.assertIn('"It heard you"', self.ok("eval", "() => document.getElementById('title').textContent"))
-        self.assertIn('"here"', self.ok("eval", shown))
-        self.eventually(lambda: self.look()["talk"][-1] == ["agent", "Hi, I heard you."], "the answer did not appear")
-
     def test_a_page_in_a_sandbox_has_the_light_and_no_chat(self):
         self.ok("goto", self.page_url + "?sandboxed")
         self.assertIn("mute", self.eventually(lambda: self.look(), "no light")["is"])
@@ -333,6 +315,34 @@ class GuideE2E(unittest.TestCase):
         self.tell("From the second tab")
         self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["tab"], 1)
         self.ok("tab-close", "1")
+
+
+@unittest.skipUnless(E2E, "Opt-in browser E2E (BROWSER_SENSE_E2E=1)")
+class SetupPageE2E(ChatE2E):
+    """In a browser of its own: the chat introduces itself only until the person has used it once."""
+
+    def test_the_setup_page_teaches_the_real_chat(self):
+        """The commands that references/setup.md tells the agent to run."""
+        website = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(
+            QuietHandler, directory=str(Path(__file__).parents[1] / "website")))
+        threading.Thread(target=website.serve_forever, daemon=True).start()
+        self.addCleanup(website.server_close)
+        self.addCleanup(website.shutdown)
+        self.ok("goto", f"http://127.0.0.1:{website.server_port}/setup/")
+        self.assertIn("intro", self.eventually(self.look, "the box did not appear")["is"])
+        time.sleep(7)  # everywhere else the introduction folds itself away
+        self.assertIn("intro", self.look()["is"])
+        shown = "() => ['chrome', 'here', 'nobody', 'there'].filter(id => !document.getElementById(id).hidden).join()"
+        self.assertIn('"here,there"', self.ok("eval", shown))
+
+        self.tell("hi")
+        note = json.loads(self.ok("listen", "next", "--timeout", "20s"))
+        self.assertEqual((note["status"], note["notes"][0]["text"]), ("note", "hi"))
+        self.ok("click", "#mark")
+        self.ok("say", "Hi, I heard you.")
+        self.assertIn('"It heard you"', self.ok("eval", "() => document.getElementById('title').textContent"))
+        self.assertIn('"here"', self.ok("eval", shown))
+        self.eventually(lambda: self.look()["talk"][-1] == ["agent", "Hi, I heard you."], "the answer did not appear")
 
 
 @unittest.skipUnless(E2E, "Opt-in browser E2E (BROWSER_SENSE_E2E=1)")
