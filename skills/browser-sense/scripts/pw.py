@@ -69,6 +69,16 @@ class PwError(RuntimeError):
     pass
 
 
+class InvalidTokenFile(PwError):
+    """The saved token is damaged. The message never repeats what is in the file."""
+
+    def __init__(self, path: Path):
+        super().__init__(
+            f"Invalid Playwright extension token file: {path}. "
+            "Run `pw pair` to reconnect Chrome, or `pw unpair` to use a separate browser."
+        )
+
+
 def _eprint(message: str) -> None:
     print(message, file=sys.stderr)
 
@@ -205,6 +215,8 @@ def _read_token(path: Path) -> str:
         raise PwError(
             f"Cannot read Playwright extension token file: {path}: {exc}"
         ) from exc
+    except UnicodeDecodeError:
+        raise InvalidTokenFile(path) from None
     values: list[str] = []
     for raw_line in lines:
         line = raw_line.strip()
@@ -214,12 +226,10 @@ def _read_token(path: Path) -> str:
             line = line[7:].lstrip()
         key, separator, value = line.partition("=")
         if separator != "=" or key != "PLAYWRIGHT_MCP_EXTENSION_TOKEN":
-            raise PwError(
-                f"Unexpected content in Playwright extension token file: {path}"
-            )
+            raise InvalidTokenFile(path)
         values.append(value.strip().strip("'\""))
     if len(values) != 1 or not TOKEN_RE.fullmatch(values[0]):
-        raise PwError(f"Invalid Playwright extension token file: {path}")
+        raise InvalidTokenFile(path)
     return values[0]
 
 
@@ -1449,11 +1459,21 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
     }
     errors: list[str] = []
     warnings: list[str] = []
+    invalid_token_file = False
     try:
         env = prepared_environment(source_env)
     except PwError as exc:
         env = dict(source_env)
         errors.append(str(exc))
+        invalid_token_file = isinstance(exc, InvalidTokenFile)
+        try:
+            env["PW_BROWSER_MODE"] = browser_mode(env)
+        except PwError:
+            pass
+        if not env.get("PLAYWRIGHT_MCP_EXECUTABLE_PATH"):
+            chrome = system.chrome(env)
+            if chrome:
+                env["PLAYWRIGHT_MCP_EXECUTABLE_PATH"] = chrome
 
     try:
         cli = _cli_base(env, install=False)
@@ -1479,6 +1499,8 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
         checks["extensionInstallUrl"] = EXTENSION_INSTALL_URL
     if checks["browserMode"] == "standalone":
         checks["extensionToken"] = "not-required"
+    elif invalid_token_file:
+        checks["extensionToken"] = "invalid"
     elif env.get("PLAYWRIGHT_MCP_EXTENSION_TOKEN"):
         checks["extensionToken"] = "configured"
     else:
