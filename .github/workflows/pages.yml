@@ -8,7 +8,8 @@ on:
       - 'scripts/harbor.py'
       - '.github/workflows/pages.yml'
   schedule:
-    - cron: '23 * * * *'  # for stars that star.yml did not see, such as one that was taken back
+    # GitHub reports a new star (star.yml), but not one that is taken back. It also skips many of these runs.
+    - cron: '3-59/10 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,9 +33,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          stars=$(gh api "repos/$GITHUB_REPOSITORY" --jq .stargazers_count)
+          if ! stars=$(gh api "repos/$GITHUB_REPOSITORY" --jq .stargazers_count); then
+            [ "$GITHUB_EVENT_NAME" = schedule ] || exit 1
+            echo same=true >> "$GITHUB_OUTPUT"  # the next run asks again
+            exit 0
+          fi
           python3 scripts/harbor.py "$stars" > website/harbor.svg
-          # Every hour it looks for new stars. Without one, there is nothing to publish.
+          # The timer only looks for a change. Without one, there is nothing to publish.
           if [ "$GITHUB_EVENT_NAME" = schedule ] && curl -fsS https://veer376.github.io/browser-sense/harbor.svg | cmp -s - website/harbor.svg; then
             echo same=true >> "$GITHUB_OUTPUT"
           fi

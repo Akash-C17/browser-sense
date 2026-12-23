@@ -190,6 +190,7 @@
     places.push(best);
   }
   const boats = [];
+  const gone = [];        // boats whose star was taken back
   const lost = { light: 0, there: 1 };
   const launch = arriving => {
     const place = places[boats.length];
@@ -371,7 +372,7 @@
     }
 
     lost.place = lost.from = LOST;
-    for (const boat of [...boats, { ...lost, way: 1, lit: 0, glow: lost.light, phase: 1 }].sort((a, b) => mix(a.from[1], a.place[1], ease(a.way)) - mix(b.from[1], b.place[1], ease(b.way)))) drawBoat(boat, time);
+    for (const boat of [...boats, ...gone, { ...lost, way: 1, lit: 0, glow: lost.light, phase: 1 }].sort((a, b) => mix(a.from[1], a.place[1], ease(a.way)) - mix(b.from[1], b.place[1], ease(b.way)))) drawBoat(boat, time);
 
     // The lamp blinds you a little when it looks your way.
     const facing = clamp((beam.y - sea) / (H - sea), 0, 1);
@@ -406,6 +407,13 @@
       // A boat lights its sail when the light finds it for the first time.
       if (boat.glow > 0.3 || since > 6) boat.lit = min(1, boat.lit + passed * 1.4);
     }
+    // Without its star, a boat loses its light and disappears in the dark.
+    for (const boat of gone) {
+      boat.glow = mix(boat.glow, 0, 1 - exp(-passed * 3));
+      boat.lit = max(0, boat.lit - passed * 0.7);
+      if (!boat.lit) boat.there -= passed * 0.5;
+    }
+    if (gone[0]?.there <= 0) gone.shift();
     const waiting = spot(...LOST);
     lost.light = mix(lost.light, lightAt(waiting.x, waiting.y, pool) * 0.9, 1 - exp(-passed * 5));
     lost.there = min(1, lost.there + passed * 0.25);
@@ -475,9 +483,12 @@
 
   // ---- The stars ----
   let known = null;      // the number of stars, once GitHub has told us
-  let listening = 0;     // until when to look for the star of the person who just went to GitHub
-  let next;
+  let listening = 0;     // until when to look for a change
+  let quiet = 0;         // until when GitHub may still repeat the number from before the last change
+  let clicked = false;   // whether this person went to GitHub with the star button
+  let next, later;
   const say = (title, text) => { el('found').textContent = title; el('why').textContent = text; };
+  const [title, text, button] = [el('found'), el('why'), star].map(one => one.textContent);
   const found = () => `${known.toLocaleString('en')} ${known === 1 ? 'boat has' : 'boats have'} found the way`;
   const ask = async () => {
     const answer = await fetch('https://api.github.com/repos/Veer376/browser-sense', { cache: 'no-cache' });
@@ -510,31 +521,55 @@
     running = requestAnimationFrame(run);
   }, { threshold: 0.12 }).observe(harbor);
 
-  // Somebody goes to GitHub and comes back. Nobody has to tell the page what happened there.
-  const look = async () => {
-    clearTimeout(next);
-    if (document.hidden || known === null || Date.now() > listening) return;
-    const count = await ask().catch(() => known);
-    if (count <= known) {
-      next = setTimeout(look, 12000);
-      return;
-    }
-    listening = 0;
+  const arrive = count => {
     while (boats.length < min(count, places.length)) guide = launch(true);
     known = count;
     lost.there = -1;
     if (calm) still();
     window.play?.('heard');
     harbor.scrollIntoView({ block: 'end', behavior: calm ? 'auto' : 'smooth' });  // On a small screen the water can be further down.
-    say('It heard you', `Boat number ${known.toLocaleString('en')} is on its way in. You didn't have to tell this page.`);
-    star.textContent = 'Thank you';
-    setTimeout(() => say(found(), 'One of them is yours.'), 9000);
+    const number = `Boat number ${known.toLocaleString('en')} is on its way in.`;
+    if (clicked) say('It heard you', `${number} You didn't have to tell this page.`);
+    else say(found(), number);
+    if (clicked) star.textContent = 'Thank you';
+    if (clicked) later = setTimeout(() => say(found(), 'One of them is yours.'), 9000);
+  };
+  const leave = count => {
+    while (boats.length > min(count, places.length)) gone.push({ ...boats.pop(), there: 1 });
+    if (!boats.includes(guide)) guide = null;
+    known = count;
+    if (calm) { gone.length = 0; still(); }
+    if (known) say(found(), 'A star was taken back, so its boat is out in the dark again.');
+    else say(title, text);
+    star.textContent = button;
+  };
+
+  // Somebody goes to GitHub and comes back. Nobody has to tell the page what happened there.
+  const look = async () => {
+    clearTimeout(next);
+    if (document.hidden || known === null || Date.now() > listening) return;
+    if (Date.now() < quiet) {
+      next = setTimeout(look, quiet - Date.now());
+      return;
+    }
+    const count = await ask().catch(() => known);
+    if (count !== known) {
+      quiet = Date.now() + 60000;
+      clearTimeout(later);
+      (count > known ? arrive : leave)(count);
+    }
+    clearTimeout(next);
+    next = setTimeout(look, 12000);
   };
   // It also looks when GitHub opens next to this page instead of in front of it.
   star.addEventListener('click', () => {
+    clicked = true;
     listening = Date.now() + 180000;
     clearTimeout(next);
     next = setTimeout(look, 12000);
   });
-  document.addEventListener('visibilitychange', look);
+  document.addEventListener('visibilitychange', () => {
+    listening = max(listening, Date.now() + 90000);
+    look();
+  });
 }

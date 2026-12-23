@@ -7,7 +7,7 @@ GitHub shows pictures without their scripts, so everything here moves with CSS, 
 cannot follow a mouse. It tells a short story instead: the lamp goes on, the boats light up one by
 one, and the light finds the next one and brings it in. The land is lighthouse.svg, and the rest is
 drawn here. The Website workflow runs this after every star and
-every hour.
+every few minutes, as far as GitHub lets it.
 """
 import base64
 import math

@@ -1,6 +1,6 @@
 name: Star
 
-# A new star becomes a boat in the README's picture without waiting for the hour. GitHub reports the
+# A new star becomes a boat in the README's picture without waiting for the timer. GitHub reports the
 # result to whoever started a run, which is the person with the star here. So this only asks for a
 # new picture, and it never fails.
 on:
