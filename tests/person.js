@@ -8,9 +8,10 @@ const press = async (key, text = '') => {
   await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', ...event});
 };
 const write = async (text, pause = 0) => { for (const char of text) { await press(char, char); if (pause) await wait(pause); } };
+const mouse = (type, x, y) =>
+  cdp.send('Input.dispatchMouseEvent', {type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1});
 const click = async (x, y) => {
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
-    await cdp.send('Input.dispatchMouseEvent', {type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1});
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await mouse(type, x, y);
 };
 // The chat is closed to the page. The developer tools can still look into it.
 const className = node => { const i = (node.attributes || []).indexOf('class'); return i < 0 ? '' : node.attributes[i + 1]; };

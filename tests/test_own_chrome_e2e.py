@@ -248,6 +248,38 @@ class OwnChromeE2E(unittest.TestCase):
                 self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], told)
                 self.assertEqual(self.page()["name"], "o" * 40)
 
+    def test_the_first_letters_after_opening_the_chat_keep_their_order(self):
+        """The agent types slowly, and it takes a moment until it knows that the chat is open."""
+        self.ok("open", self.live.base + "/guide.html")
+        self.live.opened = True
+        self.person("await openBox(); await press('Escape'); await wait(400)")
+        script = self.live.cwd / "script.js"
+        script.write_text("async page => { await page.focus('#name'); await page.keyboard.type('o'.repeat(8), {delay: 500}); }", encoding="utf-8")
+        done = self.while_the_agent(
+            "const button = await middle(node => className(node) === 'button');"
+            "for (let i = 0; i < 1000 && !await page.evaluate(() => document.getElementById('name').value.length > 2); i++) await wait(10);"
+            "await click(...button); await Promise.all([...'No, no'].map(char => press(char, char))); await press('Enter')",
+            "run-code", f"--filename={script}")
+        self.assertIn(done.returncode, (0, 4), done.stdout + done.stderr)
+        self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["text"], "No, no")
+        self.assertEqual(self.page()["name"], "o" * 8)
+
+    def test_a_press_on_the_chat_counts_when_the_agent_presses_at_the_same_moment(self):
+        """They share one mouse, and Chrome sees no click when another press comes between down and up."""
+        self.ok("open", self.live.base + "/guide.html")
+        self.live.opened = True
+        steps = {
+            "the agent's down comes in between": "await down(...button); await down(5, 300); await up(...button); await up(5, 300);",
+            "the agent's up comes in between": "await down(5, 300); await down(...button); await up(5, 300); await up(...button);",
+        }
+        for moment, order in steps.items():
+            with self.subTest(moment):
+                self.person("await openBox(); await press('Escape'); await wait(400)")
+                seen = self.person("const button = await middle(node => className(node) === 'button');"
+                                   "const down = (x, y) => mouse('mousePressed', x, y), up = (x, y) => mouse('mouseReleased', x, y);"
+                                   f"{order} await wait(300); return look()")
+                self.assertIn("open", seen["is"], "the chat did not open")
+
     def test_a_press_on_the_chat_never_lands_on_the_page(self):
         """The page has its Pay button right under the button of the chat."""
         self.ok("open", self.live.base + "/guide.html")

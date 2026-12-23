@@ -139,6 +139,7 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
   let before = null;      // what had the focus in the page before they came here
   let hushed = false;     // the page has not been told that the focus went into the chat
   let opened = false;     // this press of the mouse has opened the chat
+  let pressing = false;   // the mouse went down on the chat, and has not come up there yet
   let told = false;       // the agent's process has said whether the person was writing on the last page
   const early = [];       // the keys until then
   const born = performance.now();
@@ -285,8 +286,14 @@ function attachGuide({css, chatCss, shape, words, limit, binding, pause}, create
     if (target === host) {
       event.stopImmediatePropagation();
       if (!event.isTrusted) return;
-      if (name === 'mousedown') event.preventDefault();
-      else if (name === 'click') show();
+      if (name === 'mousedown') {
+        event.preventDefault();
+        pressing = event.button === 0;
+      // The agent shares the mouse. If it presses in the middle of theirs, there is never a click.
+      } else if (name === 'click' || name === 'mouseup' && pressing) {
+        pressing = false;
+        show();
+      }
     } else if (target === window && (name === 'blur' ? inside() : name === 'focus' && hushed)) {
       event.stopImmediatePropagation();
       hushed = name === 'blur';

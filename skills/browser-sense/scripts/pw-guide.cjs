@@ -196,6 +196,8 @@ function createGuide(folder, recorder) {
 
   // A long or slow text takes a while, and the person may write at the same time. While they are in
   // the chat, the page hears of each key of the agent right before it comes. All others are theirs.
+  // With pauses between the keys it always does: by the time this process knows that somebody has
+  // opened the chat, they have written the first letters.
   const inChat = view => !!view.draft?.open && view.draft.focused;
 
   // The person goes first. Right before each click and key of the agent, this looks whether they
@@ -207,13 +209,13 @@ function createGuide(folder, recorder) {
   };
   // The page has the last word: it knows a key before this process does. If nobody is writing,
   // it gives the focus back to the agent for this one step.
-  async function act(view, kind, {call, at, must, keys} = {}) {
+  async function act(view, kind, {call, at, must, keys, slowly} = {}) {
     if (unread) look();  // somebody may have read them a moment ago
     if (!must && (unread || Date.now() - typingSince < PAUSE_MS)) stop(call);
     if (call) acts.add(call);
     if (!view) return;
     const before = view.act;
-    Object.assign(view, {act: kind, call, left: keys?.length, announces: inChat(view)});
+    Object.assign(view, {act: kind, call, left: keys?.length, announces: slowly || inChat(view)});
     if (await soon(send(view, {act: kind, at, must, keys, left: view.announces ? view.left : undefined})) !== 'writing') return;
     view.act = before;
     stop(call);
@@ -226,7 +228,8 @@ function createGuide(folder, recorder) {
     onBeforeInputAction: ({metadata}, {attribution: {page}}, at) => act(views.get(page),
       /^(keyboard|fill|press|type)/.test(metadata.method) ? 'keys' : 'mouse',
       // A mouse button or a key that is down has to come up again.
-      {call: metadata.id, at, keys: keysOf(metadata, page.keyboard), must: page.mouse._buttons.size + page.keyboard._pressedKeys.size > 0}),
+      {call: metadata.id, at, keys: keysOf(metadata, page.keyboard), slowly: metadata.params?.delay > 0,
+        must: page.mouse._buttons.size + page.keyboard._pressedKeys.size > 0}),
     onAfterCall: ({metadata}, {attribution: {page}}) => {
       const view = views.get(page);
       if (view?.call === metadata.id) rest(view, view.script ? 'script' : '');
