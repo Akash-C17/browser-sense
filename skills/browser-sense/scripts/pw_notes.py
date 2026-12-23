@@ -66,14 +66,18 @@ class Mail:
 
     def earlier(self) -> list[dict]:
         """The last notes that were printed before, perhaps by a wait whose output nobody looked at."""
-        return [_for_the_agent(note) for _path, note in self._notes("read")]
+        return self._for_the_agent([note for _path, note in self._notes("read")])
+
+    def _for_the_agent(self, notes: list[dict]) -> list[dict]:
+        order = self._read(self.folder / "tabs.json").get("order")
+        return [_written(note, order if isinstance(order, list) else None) for note in notes]
 
     def deliver(self) -> bool:
         """Print what the person wrote, then mark it as read. False if there is nothing."""
         unread = self.unread()
         if not unread:
             return False
-        notes = [_for_the_agent(note) for _path, note in unread]
+        notes = self._for_the_agent([note for _path, note in unread])
         print(json.dumps({"status": "note", "notes": notes}, ensure_ascii=False), flush=True)
         for path, _note in unread:
             with contextlib.suppress(OSError):
@@ -130,12 +134,19 @@ class Mail:
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
-def _for_the_agent(note: dict) -> dict:
+def _written(note: dict, order: list | None) -> dict:
+    """What the agent gets. `order` are the pages that are open now, by tab, or None if nobody knows."""
     written = {"text": note["text"]}
     with contextlib.suppress(KeyError, TypeError, ValueError, OverflowError):
         moment = dt.datetime.fromtimestamp(note["at"] / 1000, tz=dt.timezone.utc)
         written["at"] = moment.isoformat(timespec="seconds").replace("+00:00", "Z")
-    if isinstance(note.get("tab"), int):
+    page = note.get("page")
+    if isinstance(page, str) and order != [page]:  # with a single tab there is nothing to say
+        if order is not None:
+            written["tab"] = order.index(page) if page in order else None
+        if isinstance(note.get("url"), str):
+            written["url"] = note["url"]
+    elif isinstance(note.get("tab"), int):  # from a browser that was opened before an update
         written["tab"] = note["tab"]
     return written
 

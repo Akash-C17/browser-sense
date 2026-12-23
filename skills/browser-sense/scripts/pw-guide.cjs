@@ -10,6 +10,7 @@
 //   agent-<pid>.json      a command is "listening", or "waiting" while the person writes
 //   stopped.json          this command was stopped, because the person goes first
 //   browser.json          the chat is on the screen: the id of this process
+//   tabs.json             the pages that are open, in the order of their tabs
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -148,9 +149,10 @@ function createGuide(folder, recorder) {
     text = text.trim().slice(0, LIMIT);
     if (!text) return;
     const id = crypto.randomUUID().slice(0, 8);
-    const pages = [...views.keys()];
     const at = Date.now();
-    write(`in-${at}-${id}.json`, {id, text, at, tab: pages.length > 1 ? pages.indexOf(view.page) : null});
+    // Which page, and not which number: the numbers change when a tab is closed before the agent reads this.
+    const url = quietly(() => view.page.mainFrame().url().slice(0, LIMIT));
+    write(`in-${at}-${id}.json`, {id, text, at, page: view.id, url});
     talk.push({id, from: 'person', text, at, read: false, seen: true});
     introduced = true;
     fs.writeFileSync(KNOWN(folder), '', {mode: 0o600});
@@ -183,10 +185,16 @@ function createGuide(folder, recorder) {
     }
   }
 
+  // Only while the chat is on the screen: `leave` and `pw close` clear the folder away.
+  const count = () => quietly(() => {
+    if (fs.existsSync(file('browser.json'))) write('tabs.json', {order: [...views.values()].map(view => view.id)});
+  });
+
   function open() {
     fs.mkdirSync(folder, {recursive: true, mode: 0o700});
     remove('typing');
     write('browser.json', {pid: process.pid});
+    count();
     watcher = fs.watch(folder, look);
     watcher.on('error', () => {});
     round = setInterval(look, LOOK_MS).unref();
@@ -247,9 +255,14 @@ function createGuide(folder, recorder) {
       try {
         const page = frameSession._page;
         const client = frameSession._client;
-        const view = {page, client, contextId: 0, draft: null, last: 0, act: '', script: false, hidden: false, known: ''};
+        const id = views.get(page)?.id || crypto.randomUUID().slice(0, 8);
+        const view = {id, page, client, contextId: 0, draft: null, last: 0, act: '', script: false, hidden: false, known: ''};
         views.set(page, view);
-        page.on('close', () => views.delete(page));
+        count();
+        page.on('close', () => {
+          views.delete(page);
+          count();
+        });
         const server = page.browserContext;
         if (!server.__pwGuide) {
           server.__pwGuide = true;
@@ -319,7 +332,7 @@ function createGuide(folder, recorder) {
       clearTimeout(timer);
       clearInterval(heartbeat);
       clearInterval(round);
-      quietly(() => { remove('browser.json'); remove('typing'); });
+      quietly(() => ['browser.json', 'tabs.json', 'typing'].forEach(remove));
       await soon(Promise.all([...views.values()].map(view => send(view, {gone: true}))));
     },
     views,

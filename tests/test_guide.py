@@ -57,6 +57,26 @@ class MailTests(unittest.TestCase):
         ]})
         self.assertEqual(self.printed(self.mail.deliver)[:2], (False, ""))
 
+    def test_a_note_says_which_tab_that_page_is_now(self):
+        at = {"text": "this one", "at": 1797925281200, "page": "b", "url": "https://example.test/b"}
+        self.put("in-1797925281200-a.json", at)
+        self.printed(self.mail.deliver)
+        where = {"url": "https://example.test/b"}
+        for order, expected in (
+            (["a", "b", "c"], {"tab": 1, **where}),
+            (["b", "c"], {"tab": 0, **where}),   # an earlier tab was closed, so the others moved up
+            (["b"], {}),                          # the only tab
+            (["a"], {"tab": None, **where}),      # that page is closed
+        ):
+            with self.subTest(order):
+                self.put("tabs.json", {"order": order})
+                said = self.mail.earlier()[0]
+                self.assertEqual(said, {"text": "this one", "at": "2026-12-22T07:41:21Z", **expected})
+        for broken in ("", "[]", '{"order": 3}'):  # nobody knows, so it does not say that the tab is closed
+            with self.subTest(broken):
+                self.put("tabs.json", broken)
+                self.assertEqual(self.mail.earlier()[0], {"text": "this one", "at": "2026-12-22T07:41:21Z", **where})
+
     def test_the_last_notes_can_be_read_again(self):
         # A wait in the background printed the note, and nobody looked at its output.
         read = lambda: json.loads(self.printed(lambda: notes.notes([], self.mail))[1])  # noqa: E731
@@ -252,10 +272,9 @@ const until = async done => { for (let i = 0; i < 200 && !done(); i++) await new
 const files = kind => fs.existsSync(folder) ? fs.readdirSync(folder).filter(name => name.startsWith(kind)) : [];
 const guide = createGuide(folder);
 function browserPage(context) {
-  const heard = [], listeners = {}, passed = [];
-  const page = {browserContext: context, on: (name, call) => listeners[name] = call, screenshotter: {_preparePageForScreenshot: async () => 'prepared'},
+  const heard = [], listeners = {}, passed = [], tab = {url: 'https://example.test/'};
+  const page = {browserContext: context, mainFrame: () => ({url: () => tab.url}), on: (name, call) => listeners[name] = call, screenshotter: {_preparePageForScreenshot: async () => 'prepared'},
     mouse: {_buttons: new Set()}, keyboard: {_pressedKeys: new Set(), _keyDescriptionForString: key => ({code: `the ${key} key`})}};
-  const tab = {};
   const session = {_page: page, _onBindingCalled: event => passed.push(event.name), _client: {send: async (method, params) => {
     const message = method === 'Runtime.evaluate' ? JSON.parse(params.expression.slice(8, -1)) : method;
     heard.push(message);
@@ -301,13 +320,43 @@ tab.tell({type: 'draft', text: '', open: true, focused: true, active: false});
 assert.deepEqual(files('typing'), []);
 const [name] = files('in-');
 const note = JSON.parse(fs.readFileSync(path.join(folder, name)));
-assert.deepEqual([note.text, note.tab], ['hello', null]);
+assert.deepEqual([note.text, note.url], ['hello', 'https://example.test/']);
 assert.ok(['private', 0o600].includes(mode(path.join(folder, name))));
 assert.deepEqual(tab.last('talk').map(line => [line.from, line.text, line.read]), [['person', 'hello', false]]);
 fs.rmSync(path.join(folder, name));
 await until(() => tab.last('talk')[0].read);
 assert.equal(tab.last('talk')[0].read, true);
 assert.equal(tab.last('unseen'), 0);
+''')
+
+    def test_a_note_belongs_to_its_page_and_not_to_a_number(self):
+        self.node(r'''
+const [first, second, third] = [browserPage(context), browserPage(context), browserPage(context)];
+const order = () => JSON.parse(fs.readFileSync(path.join(folder, 'tabs.json'))).order;
+await guide.install(first.session);
+await guide.install(second.session);
+second.tell({type: 'ready'});
+assert.equal(order().length, 2);
+second.url = `data:text/html,${'x'.repeat(5000)}`;
+second.tell({type: 'send', text: 'this one'});
+const note = JSON.parse(fs.readFileSync(path.join(folder, files('in-')[0])));
+assert.equal(note.url.length, 2000);
+await guide.install(third.session);
+assert.deepEqual([order().length, order().indexOf(note.page)], [3, 1]);
+first.listeners.close();
+assert.deepEqual([order().length, order().indexOf(note.page)], [2, 0]);
+second.listeners.close();
+assert.equal(order().includes(note.page), false);
+// A Playwright without this call still delivers what the person wrote.
+const odd = browserPage(context);
+await guide.install(odd.session);
+odd.page.mainFrame = undefined;
+odd.tell({type: 'ready'});
+odd.tell({type: 'send', text: 'still here'});
+assert.ok(files('in-').some(name => JSON.parse(fs.readFileSync(path.join(folder, name))).text === 'still here'));
+await guide.leave();
+third.listeners.close();
+assert.deepEqual(files('tabs'), [], 'a browser that is gone has no tabs');
 ''')
 
     def test_an_answer_is_shown_and_a_waiting_command_is_visible(self):

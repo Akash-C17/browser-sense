@@ -316,6 +316,21 @@ class GuideE2E(ChatE2E):
         self.assertEqual(json.loads(self.ok("notes"))["notes"][0]["tab"], 1)
         self.ok("tab-close", "1")
 
+    def test_a_note_leads_to_its_page_after_another_tab_was_closed(self):
+        address = self.live.base + "/listen-csp.html"
+        self.ok("tab-new", address)
+        self.ok("tab-new", self.page_url)
+        self.eventually(lambda: self.person("return look()", tab=1), "no box in the second tab")
+        self.person("await openBox(); await write('Compare this one'); await press('Enter'); await wait(150)", tab=1)
+        self.person("await current.context().pages()[0].close(); await wait(300)")
+        note = json.loads(self.ok("notes"))["notes"][0]
+        self.assertEqual((note["text"], note["tab"], note["url"]), ("Compare this one", 0, address))
+        found = self.ok("run-code", f"async page => page.context().pages()[{note['tab']}].url()")  # as references/cli.md says
+        self.assertIn(address, found)
+        self.person("await current.context().pages()[0].close(); await wait(300)")
+        again = json.loads(self.ok("notes"))["earlier"][-1]
+        self.assertEqual((again["text"], again["tab"], again["url"]), ("Compare this one", None, address))
+
 
 @unittest.skipUnless(E2E, "Opt-in browser E2E (BROWSER_SENSE_E2E=1)")
 class SetupPageE2E(ChatE2E):
