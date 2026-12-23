@@ -34,7 +34,7 @@ It takes about three minutes:
 2. You add Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) to your Chrome and copy its token. Your agent opens the page for you, and notices when you have copied it.
 3. A page opens in your browser. Say hello there, and your agent wakes up and answers.
 
-You need Google Chrome, Node.js 20 or newer and Python 3.9 or newer. If something is missing, your agent will tell you. To update later, run the `npx` line again. Windows and Linux are new: every change is tested on both, but I work on a Mac myself, so [tell me](https://github.com/Veer376/browser-sense/issues) if something is off there.
+You need Google Chrome, Node.js 20 or newer and Python 3.9 or newer. If something is missing, your agent will tell you. Once a day your agent checks for a new release and asks before it installs one. Copies older than 1.0.10 cannot do that yet, so run the `npx` line once more. Windows and Linux are new: every change is tested on both, but I work on a Mac myself, so [tell me](https://github.com/Veer376/browser-sense/issues) if something is off there.
 
 ## Things to ask for
 
@@ -94,7 +94,7 @@ Would you rather keep it out? Say "skip" during setup. Your agent then uses a se
 | Pillow, which draws the contact sheets | `~/.local/share/browser-sense` | about 20 MB |
 | Playwright's video encoder | Playwright's cache folder | about 3 MB |
 
-No admin rights, no background service, no account. browser-sense itself sends nothing anywhere. What your agent looks at goes to the company behind it, such as Anthropic or OpenAI, like everything else it reads. The `skills` installer counts installs anonymously; put `DISABLE_TELEMETRY=1` in front of its command if you prefer not to be counted. [How to remove it all](skills/browser-sense/references/setup.md#remove-it)
+No admin rights, no background service, no account. browser-sense sends nothing about you or your pages. Once a day it asks GitHub for the number of its newest release, and `pw update --off` stops that. What your agent looks at goes to the company behind it, such as Anthropic or OpenAI, like everything else it reads. The `skills` installer counts installs anonymously; put `DISABLE_TELEMETRY=1` in front of its command if you prefer not to be counted. [How to remove it all](skills/browser-sense/references/setup.md#remove-it)
 
 ## Is this not just Playwright?
 

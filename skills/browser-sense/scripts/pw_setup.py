@@ -236,10 +236,10 @@ def _is_stale(path: Path) -> bool:
     start = _starts(path)
     if start is None:
         return False
-    return not start.exists() or (_plugin(start) is not None and _plugin(start) == _plugin(ADAPTER))
+    return not start.exists() or (plugin_folder(start) is not None and plugin_folder(start) == plugin_folder(ADAPTER))
 
 
-def _plugin(adapter: Path) -> Path | None:
+def plugin_folder(adapter: Path) -> Path | None:
     """Claude Code keeps each version of a plugin in a folder of its own: plugins/cache/<shop>/<plugin>/<version>/."""
     folder = adapter.parents[4] if len(adapter.parents) > 6 else None
     return folder if folder and folder.parts[-4:-2] == ("plugins", "cache") else None
@@ -292,13 +292,13 @@ def ensure_command() -> tuple[str, str]:
         try:
             _install_command(target)
         except (OSError, KeyError, StopIteration, ImportError):
-            return _without_command(), "`pw` could not be installed, but this works all the same"
+            return without_command(), "`pw` could not be installed, but this works all the same"
         return _typed(name, target), "installed"
-    return _without_command(), "not installed: `pw` already belongs to another program"
+    return without_command(), "not installed: `pw` already belongs to another program"
 
 
-def _without_command() -> str:
-    return f'python "{ADAPTER.as_posix()}"' if system.WINDOWS else f"python3 {ADAPTER}"
+def without_command(adapter: Path = ADAPTER) -> str:
+    return f'python "{adapter.as_posix()}"' if system.WINDOWS else f"python3 {adapter}"
 
 
 def linked_command() -> str | None:

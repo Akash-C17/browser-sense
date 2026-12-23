@@ -27,7 +27,7 @@ It needs Google Chrome, Node.js 20 or newer and Python 3.9 or newer. License: Ap
 - The computer must be awake.
 - It listens in the main page, not inside iframes.
 - Made and used on a Mac. Windows and Linux are tested on every change, but new.
-- browser-sense itself sends nothing. What the agent looks at goes to the company behind the agent.
+- browser-sense sends nothing about the person or their pages. Once a day it asks GitHub for the number of its newest release; `pw update --off` stops that. What the agent looks at goes to the company behind the agent.
 
 ## Guides
 

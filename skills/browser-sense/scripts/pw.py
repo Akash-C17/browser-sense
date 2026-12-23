@@ -28,6 +28,7 @@ import pw_listen as listen
 import pw_notes as notes
 import pw_setup as setup
 import pw_system as system
+import pw_update as update
 
 UPSTREAM_REPOSITORY = "https://github.com/microsoft/playwright-cli"
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -1495,6 +1496,7 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
     parser.add_argument("--json", action="store_true")
     options = parser.parse_args(raw_args)
     checks: dict[str, object] = {
+        "version": update.VERSION,
         "session": session,
         "upstreamRepository": UPSTREAM_REPOSITORY,
     }
@@ -1596,6 +1598,7 @@ def doctor(raw_args: list[str], session: str, source_env: dict[str, str]) -> int
         print("Ready. Setup is done." if checks["setupDone"] else "Not ready. Run `pw setup`." if errors
               else "It works, but setup is not finished. Run `pw setup`.")
         print(f"Command: {checks['callItAs'] or 'not linked yet'}")
+        print(f"browser-sense: {update.VERSION}")
         print(f"Playwright CLI: {checks.get('playwrightCliVersion', 'unavailable')}")
         print(f"Session: {session}")
         own = checks["browserMode"] != "standalone"
@@ -1619,6 +1622,7 @@ Start here:
   pw open <url>          open a page (add --headed to show the window)
   pw snapshot            read the page and get refs such as e12
   pw doctor [--json]     check the setup without changing anything
+  pw update              install a newer release, once the person said yes
 
 Hands:
   pw click <target>      pw replace <target> <text> [--submit]      pw press <key>
@@ -1819,7 +1823,7 @@ def _main(argv: list[str] | None = None) -> int:
         if command == "attach" and not help_only:
             raise PwError("Direct attach can borrow another browser session and is disabled in pw. "
                           "Use pw open to connect this task's session through the Chrome extension.")
-        if command in {"setup", "pair", "unpair", "doctor"} and not bypass:
+        if command in {"setup", "pair", "unpair", "doctor", "update"} and not bypass:
             custom_index = command_index(args)
             assert custom_index is not None
             custom = _custom_args(args, custom_index)
@@ -1830,6 +1834,8 @@ def _main(argv: list[str] | None = None) -> int:
             _refuse_sandbox(source_env, custom)
             if command == "setup":
                 return setup.setup(custom, source_env, prepared_environment, _cli_base)
+            if command == "update":
+                return update.update(custom, source_env)
             return doctor(custom, session, source_env)
         if session is None and command not in GLOBAL_COMMANDS and not help_only:
             raise PwError("No browser session identity. Retry with --session=<unique-name> and pass "
@@ -1921,6 +1927,8 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         return _main(raw)
     token = diagnostics.ACTIVE.set(call)
+    opens = _command(cleaned) == "open" and not {"--help", "-h"} & set(cleaned)
+    newer = update.daily(source_env) if opens else None
     code = 1
     try:
         code = _main(raw)
@@ -1941,11 +1949,13 @@ def main(argv: list[str] | None = None) -> int:
         diagnostics.ACTIVE.reset(token)
         if session and code != notes.EXIT_NOTE_FIRST and _command(cleaned) != "notes" and _mail(session).unread():
             _eprint("The person wrote to you in the page. Read it now: `pw notes`.")
+        if newer and code == 0:
+            update.tell(newer)
         if code != notes.EXIT_NOTE_FIRST and ((code and not expected) or call.record['state'] == 'reported_error'):
             # `doctor` and `setup` already report the precise prerequisite failures,
             # also as structured JSON. A generic browser-operation failure is wrong
             # when no browser operation was attempted.
-            if _command(cleaned) not in {"doctor", "setup", "pair", "unpair"}:
+            if _command(cleaned) not in {"doctor", "setup", "pair", "unpair", "update"}:
                 feedback = diagnostics.failure_feedback(call.record)
                 if feedback:
                     _eprint(feedback)

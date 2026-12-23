@@ -8,6 +8,7 @@
 |---|---|
 | `pw setup [--json]` | Installs what is missing, then tests everything. Safe to repeat. |
 | `pw doctor [--json]` | Checks the installation without changing anything. Says whether setup is done, how to call `pw` here, and which browser is in use. |
+| `pw update` | Installs the newest release, after the person said yes. See [New releases](#new-releases). |
 | `pw replace <target> <text> [--submit]` | Clears a field, types, and checks the field really holds the text. `--submit` presses Enter. Better than `fill` for fields that format what you type. |
 | `pw screenshot [target] [--full-page] [--output path]` | Saves a screenshot and prints its path. See [seeing.md](seeing.md). |
 | `pw observe [target]` | Timed frames on one contact sheet. See [seeing.md](seeing.md). |
@@ -93,6 +94,18 @@ Set these as environment variables when the default does not fit.
 | `PW_OUTPUT_DIR` | Folder for screenshots, contact sheets and page snapshots. |
 | `PW_ATTACH_TIMEOUT` | Seconds to wait for the person's own Chrome to connect. Default 60. |
 | `PW_PLAYWRIGHT_CLI` | Another Playwright CLI command. This skill is tested with `@playwright/cli@0.1.19`. |
+
+## New releases
+
+Once a day, `pw open` asks GitHub for the number of the newest release. If yours is older, it says so once that day. Finish the task first, then ask the person: "browser-sense 1.2.3 is out. Shall I update it?"
+
+| They say | You run |
+|---|---|
+| Yes | `pw update`, outside the sandbox. Then do what it prints. |
+| Not this one | `pw update --skip`. They hear about the next release. |
+| Never ask me | `pw update --off`. `pw update --on` undoes it. |
+
+Never update without their yes. If you are a subagent, leave the question to the agent that talks to them.
 
 ## In PowerShell
 
