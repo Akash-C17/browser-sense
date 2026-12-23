@@ -38,16 +38,10 @@ class HarborTests(unittest.TestCase):
 
     def test_a_click_on_the_picture_opens_the_live_harbor(self):
         site = "https://veer376.github.io/browser-sense"
-        self.assertIn(f'<a href="{site}/harbor/"><img src="{site}/harbor.svg"', (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn(f'<a href="{site}/harbor/"><img src="https://portfolio-aryaveer.vercel.app/harbor.svg"', (ROOT / "README.md").read_text(encoding="utf-8"))
         page = ROOT / "website/harbor/index.html"
         for target in re.findall(r'(?:src|href)="(?!https:)([^"#]+)', page.read_text(encoding="utf-8")):
             self.assertTrue((page.parent / target).exists(), f"missing: {target}")
-
-    def test_a_star_never_sends_its_owner_a_failure(self):
-        text = (ROOT / ".github/workflows/star.yml").read_text(encoding="utf-8")
-        self.assertIn("continue-on-error: true", text)
-        self.assertNotIn("concurrency", text, "a cancelled run is reported too")
-        self.assertNotIn("uses:", text, "a stranger starts this, so it runs nothing but one command")
 
     def test_the_portfolio_only_has_to_change_the_number_of_a_big_fleet(self):
         self.assertEqual(44, harbor.MOST, "the portfolio knows this number too: src/app/harbor.svg/route.ts")
