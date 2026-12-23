@@ -3,6 +3,9 @@
 //   node own_chrome.cjs person <port> <steps.js>         the person at that tab (see person.js)
 const fs = require('node:fs');
 
+// While this file exists, the person has not switched on "Allow access to file URLs" for the extension.
+const filesOff = fs.existsSync(process.env.OWN_CHROME_FILES_OFF || '') && process.env.OWN_CHROME_FILES_OFF;
+
 // A connection to Chrome's developer tools.
 async function connect(port) {
   const {webSocketDebuggerUrl} = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
@@ -41,7 +44,12 @@ async function extension(port, address) {
       const {sessionId} = await chrome.send('Target.attachToTarget', {targetId: tabs[tabId].targetId, flatten: true});
       tabs[tabId].sessionId = sessionId;
     },
-    'chrome.debugger.sendCommand': ({tabId, sessionId}, method, params) => chrome.send(method, params, sessionId || tabs[tabId].sessionId),
+    'chrome.debugger.sendCommand': ({tabId, sessionId}, method, params) => {
+      // Whose click on an upload button opens the window with the files: nobody's while Playwright catches it.
+      if (filesOff && method === 'Page.setInterceptFileChooserDialog') fs.writeFileSync(`${filesOff}.window`, params.enabled ? 'caught' : 'opens');
+      if (filesOff && method === 'DOM.setFileInputFiles') throw Error('{"code":-32000,"message":"Not allowed"}');  // Chrome's own words
+      return chrome.send(method, params, sessionId || tabs[tabId].sessionId);
+    },
     'chrome.tabs.create': async ({url}) => ({id: lend((await chrome.send('Target.createTarget', {url: url || 'about:blank'})).targetId)}),
     'chrome.tabs.remove': ([tabId]) => chrome.send('Target.closeTarget', {targetId: tabs[tabId].targetId}),
   };
@@ -68,6 +76,7 @@ async function extension(port, address) {
     }
   };
   relay.onclose = () => process.exit(0);  // Chrome lets go of the tabs, and they stay open
+  if (filesOff) setInterval(() => fs.existsSync(filesOff) || process.exit(0), 100);  // the switch starts the extension again
   await chrome.send('Target.setDiscoverTargets', {discover: true});
   const {targetInfos} = await chrome.send('Target.getTargets');
   tell('chrome.tabs.onCreated', {id: lend(targetInfos.find(target => target.type === 'page').targetId)});

@@ -163,6 +163,43 @@ class OwnChromeE2E(unittest.TestCase):
         time.sleep(2)
         self.assertEqual(self.value("[document.visibilityState, posts.textContent, seen]"), ["visible", "1", []])
 
+    def test_chrome_keeps_files_back_until_the_person_allows_them(self):
+        """Chrome's switch for the extension is off at first. The agent has to say so at once, with both ways out."""
+        switch = self.live.cwd / "files-are-off"
+        switch.touch()
+        self.live.env["OWN_CHROME_FILES_OFF"] = str(switch)
+        film = self.live.cwd / "my film.mp4"
+        film.write_bytes(b"film")
+        upload = self.live.base + "/upload.html"
+        window = switch.with_name("files-are-off.window")
+        self.ok("open", upload)
+        self.live.opened = True
+        self.ok("click", "#pick")
+        self.assertEqual(window.read_text(), "caught")
+
+        refused = self.live.run("upload", str(film))
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        time.sleep(0.6)
+        in_the_page = self.person("return look()")["talk"][-1]
+        self.assertEqual(in_the_page[0], "agent")
+        for told in (refused.stderr, in_the_page[1]):
+            self.assertIn("chrome://extensions/?id=mmlmfjhmonkocbjadbfplnigmagldckm", told)
+            self.assertIn("Allow access to file URLs", told)
+            self.assertIn(str(film), told)
+        self.assertEqual(window.read_text(), "opens", "their own click on the button would do nothing")
+
+        # They take the switch. Chrome starts the extension again, which ends the agent's wait.
+        self.ok("listen", "start", "--name", "upload", "--on", "added,text")
+        waiting = self.live.spawn("listen", "next", "upload", "--timeout", "40s")
+        time.sleep(1.5)
+        switch.unlink()
+        output, error = waiting.communicate(timeout=30)
+        self.assertNotEqual(waiting.returncode, 0, output + error)
+        self.ok("open", upload)
+        self.ok("click", "#pick")
+        self.ok("upload", str(film))
+        self.assertEqual(self.value("chosen.textContent"), "my film.mp4")
+
     def test_nothing_keeps_running_when_the_person_quits_chrome(self):
         self.ok("open", self.live.base + "/guide.html")
         self.assertIsNotNone(self.person("await wait(300); return look()"))

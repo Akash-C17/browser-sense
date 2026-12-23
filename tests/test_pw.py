@@ -230,6 +230,39 @@ class OpenTests(PrivateState):
             self.assertEqual(order[0] == "saved", saved, order)
 
 
+class RefusedFileTests(PrivateState):
+    """Chrome keeps files from the extension until the person allows it, and only they can do that."""
+
+    REFUSED = ('### Error\nError: fileChooser.setFiles: Protocol error (DOM.setFileInputFiles): '
+               '{"code":-32000,"message":"Not allowed"}\n')
+
+    def main(self, *args, code=1, output=REFUSED):
+        done = subprocess.CompletedProcess([], code, output, "")
+        with mock.patch.object(pw, "run_visible", return_value=done), \
+                mock.patch.object(pw, "_run_generated_code", return_value=done) as code_in_the_page, \
+                contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(pw.main(["--session=work", *args]), code)
+        return errors.getvalue(), code_in_the_page
+
+    def test_the_agent_gets_both_ways_out_and_what_comes_after_each(self):
+        told, code_in_the_page = self.main("upload", "a film.mp4", "b.png")
+        for part in (f"chrome://extensions/?id={pw.setup.EXTENSION}", "Allow access to file URLs", str(Path("a film.mp4").absolute()),
+                     str(Path("b.png").absolute()), "right away", "pw listen next upload", "pw open"):
+            self.assertIn(part, told)
+        self.assertNotIn("in the page now", told, "nobody can see this browser")
+        self.assertIn("filechooser", code_in_the_page.call_args.args[0])
+
+    def test_a_script_that_adds_a_file_gets_the_same_help(self):
+        self.assertIn("and choose\nthe file", self.main("run-code", "async page => {}")[0])
+
+    def test_a_page_about_this_error_and_other_failures_get_none(self):
+        for args, code, output in ((("snapshot",), 0, self.REFUSED), (("upload", "a.png"), 1, "Error: No file chooser visible")):
+            with self.subTest(args):
+                told, code_in_the_page = self.main(*args, code=code, output=output)
+                self.assertNotIn("chrome://extensions", told)
+                code_in_the_page.assert_not_called()
+
+
 class ArgumentTests(PrivateState):
     def test_missing_node_cli_error_has_recovery_instructions(self):
         with mock.patch.object(pw.shutil, "which", return_value=None):

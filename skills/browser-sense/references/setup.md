@@ -109,12 +109,13 @@ People often write back, so listen once more: `~/.local/bin/pw listen next --tim
 ~/.local/bin/pw close
 ```
 
-Then show the last card. Name the browser it uses from now on: "your own Chrome" or "a separate browser".
+Then show the last card. Name the browser it uses from now on: "your own Chrome" or "a separate browser". Leave out the 📎 line for a separate browser, which can upload files already.
 
 > **✅ Ready. I now use your own Chrome.**
 >
 > - 🟡 **Gold light** around a page: I'm working there
 > - 💬 **Button in the corner:** write to me while I work
+> - 📎 **Want me to upload files too?** Open `chrome://extensions/?id=mmlmfjhmonkocbjadbfplnigmagldckm` in a new tab and switch on **Allow access to file URLs**
 >
 > 👉 **Try this:** "Open my site on a phone-sized screen and record the checkout"
 >
@@ -142,6 +143,7 @@ Leave out the names they did not ask for. For an agent that is not in this line,
 | On Linux, the clipboard cannot be read | `pw` tries installed readers in order (`wl-paste`, `xclip`, `xsel`) until one succeeds, even if the clipboard is empty. If all fail, check the desktop session. If none is installed, **ask**, then install `xclip`, or `wl-clipboard` on Wayland. |
 | A warning at Contact sheets or Video | Everything else works. Run setup again later to add it. |
 | `Chrome did not connect within 60s` | The extension is not in the Chrome profile they used last. They click into a window of the profile that has it, and you run `pw open` again. |
+| `Not allowed` at an upload | The person has not switched on "Allow access to file URLs" for the extension. Show them the card that `pw upload` printed: [Uploads](cli.md#uploads). |
 | ✗ at Browser | The line says why. `pw diagnose --failures` says more. Fix it and run setup again: until its test passes, `pw doctor` says "Not ready". |
 | `pw: command not found` | Use `~/.local/bin/pw`. |
 

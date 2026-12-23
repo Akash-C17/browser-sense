@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Upload fixture</title>
+</head>
+<body>
+  <button id="pick" type="button">Choose a file</button>
+  <input id="file" type="file" hidden>
+  <p id="chosen">Nothing yet</p>
+  <script>
+    const file = document.getElementById('file');
+    document.getElementById('pick').addEventListener('click', () => file.click());
+    file.addEventListener('change', () => { document.getElementById('chosen').textContent = file.files[0].name; });
+  </script>
+</body>
+</html>

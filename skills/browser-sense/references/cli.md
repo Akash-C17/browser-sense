@@ -45,6 +45,18 @@ A target is a ref from the latest snapshot (`e12`), a CSS selector or a Playwrig
 
 The person can look at another tab, or put another window on top, while you work. Chrome puts such a page to sleep, so `pw` wakes it for each click and key and lets it sleep again 1.5 seconds later. Your tab stays where it is. Meanwhile the page counts as visible, so a chat that is open in it may mark messages as read. Commands that only look, such as `snapshot` and `eval`, do not wake it: what the page only does while somebody watches, such as an animation, stands still.
 
+## Uploads
+
+Click the page's upload button, then `pw upload /abs/file.pdf`. In a separate browser that is all.
+
+In the person's own Chrome, the Playwright Extension may not read files until the person switches on "Allow access to file URLs" for it. Until then every upload ends with `Not allowed`. Only they can change it, so do not try again or look for a way around it:
+
+1. `pw` shows them a card in the page with both ways out: let you do it from now on, or add the file themselves this time. It prints the same card for you. Show it in your chat too, at once, before anything else.
+2. Wait for them with the two `pw listen` commands it prints.
+3. The wait ends because the session closed: they switched it on, and Chrome started the extension again. Run `pw open` with the page's address and upload again. If the page changed instead, they added the file themselves.
+
+After a refused upload, the upload buttons of that page open the normal file window for the person, until `pw close`. The switch also lets the extension open files on their computer in Chrome, if they ask.
+
 ## Sessions
 
 - One conversation has one browser session, and `pw` runs its commands one at a time.

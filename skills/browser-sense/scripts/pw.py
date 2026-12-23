@@ -457,6 +457,43 @@ def _attach_failure_message(timed_out: bool, seconds: float) -> str:
     )
 
 
+# Playwright catches the window that an upload button opens. Without this, the person's own click on it does nothing.
+LEAVE_THE_FILE_WINDOW_TO_THE_PERSON = (
+    "async page => { for (const catches of page.listeners('filechooser')) page.off('filechooser', catches); }"
+)
+
+
+def _two_ways_to_add(files: list[str]) -> str:
+    """For the person, when Chrome keeps files from the extension. Short, so that all of it fits in the chat."""
+    return (
+        "⚠️ Chrome doesn't let me add files yet. Pick one:\n\n"
+        "👉 Let me do it from now on: open this in a new tab and switch on \"Allow access to file URLs\"\n"
+        f"chrome://extensions/?id={setup.EXTENSION}\n\n"
+        "👉 Or do it yourself this time: press the upload button and choose\n" + ("\n".join(files) or "the file")
+    )
+
+
+def _help_with_files(args: list[str], session: str, env: dict[str, str]) -> None:
+    """Chrome refused a file. Show the person both ways out, and tell the agent how each one goes on."""
+    _run_generated_code(LEAVE_THE_FILE_WINDOW_TO_THE_PERSON, session, env)
+    index = command_index(args)
+    files = [arg for arg in args[index + 1:] if not arg.startswith("-")] if _command(args) == "upload" else []
+    card = _two_ways_to_add([str(Path(file).expanduser().absolute()) for file in files])
+    mail = _mail(session)
+    seen = mail.on_screen()
+    if seen:
+        mail.say(card)
+    _eprint(
+        "\nNothing was uploaded, and trying again will not help: only the person can change this.\n"
+        + ("They see this card in the page now. Show it to them in your chat too, right away" if seen
+           else "Show them this card right away")
+        + f", in their language:\n\n{card}\n\n"
+        "Then wait for them: `pw listen start --name upload --on added,text`, then `pw listen next upload --timeout 1h`.\n"
+        "- It ends because the session closed: they switched it on. Run `pw open` with this page's address and upload again.\n"
+        "- The page changes: they did it themselves. Look at it and carry on. Do not press the upload button for them.\n"
+    )
+
+
 def _redact(text: str, env: dict[str, str]) -> str:
     token = env.get("PLAYWRIGHT_MCP_EXTENSION_TOKEN")
     if token:
@@ -1850,6 +1887,8 @@ def _main(argv: list[str] | None = None) -> int:
             result = run_visible(args, session, env)
             if command == "close" and result.returncode == 0:
                 _forget_session(session)
+            if result.returncode and diagnostics.category(f"{result.stdout}\n{result.stderr}") == "files_not_allowed":
+                _help_with_files(args, session, env)
             return result.returncode
     except NoteFirst as reason:
         _eprint(str(reason))

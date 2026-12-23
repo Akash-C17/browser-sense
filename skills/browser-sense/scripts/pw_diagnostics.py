@@ -23,6 +23,7 @@ recording-start recording-stop video-show-actions video-hide-actions pause-at re
 LEAVE_THE_SANDBOX = ("An agent's sandbox often causes that: run the same command outside the sandbox. If the agent is "
                      "not allowed to ask for that, the person has to change its permissions.")
 REASONS = [
+    ('files_not_allowed', r'Protocol error \(DOM\.setFileInputFiles\).*Not allowed'),
     ('browser_did_not_start', r'has been closed\s+Browser logs:|crash server failed to launch|Failed to launch the browser'),
     ('browser_closed', r'Target page, context or browser has been closed|browser context was closed'),
     ('session_not_open', r"browser .* is not open"),
@@ -40,6 +41,7 @@ REASONS = [
     ('unsupported_cli_build', r'unsupported Playwright CLI build'),
 ]
 HINTS = {
+    'files_not_allowed': 'Only the person can let the Playwright Extension read files. Give them the two ways that the failed command printed.',
     'browser_did_not_start': f'Chrome ended right after it started. {LEAVE_THE_SANDBOX}',
     'browser_closed': 'Inspect lifecycle events for debugger detach, tab removal, crash, or socket loss. Keep the same session when reconnecting.',
     'session_not_open': 'Inspect the preceding disconnect and reconnect the same session with pw open.',
