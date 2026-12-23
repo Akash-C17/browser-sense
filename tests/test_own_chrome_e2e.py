@@ -38,11 +38,11 @@ class OwnChromeE2E(unittest.TestCase):
         port = profile / "DevToolsActivePort"
         # A busy test machine that starts several browsers at once can need more than ten seconds for one.
         end = time.monotonic() + 60
-        while not (port.is_file() and port.read_text().strip()):
+        while not (written := self.read_early(port)):
             self.assertIsNone(self.chrome.poll(), "Chrome stopped while it was starting")
             self.assertLess(time.monotonic(), end, "Chrome did not start within a minute")
             time.sleep(0.1)
-        self.port = port.read_text().split()[0]
+        self.port = written.split()[0]
         opener = self.live.cwd / ("opener.exe" if support.WINDOWS else "chrome")
         lend = ["node", str(HERE / "own_chrome.cjs"), "extension", self.port]
         if support.WINDOWS:
@@ -52,6 +52,14 @@ class OwnChromeE2E(unittest.TestCase):
             opener.chmod(0o755)
         self.live.env.update(PW_BROWSER_MODE="existing", PLAYWRIGHT_MCP_EXECUTABLE_PATH=str(opener),
                              PLAYWRIGHT_MCP_EXTENSION_TOKEN="t" * 43, PW_ACTION_VISUALS="1")
+
+    @staticmethod
+    def read_early(path: Path) -> str:
+        """What Chrome has written there. Empty until it has, and while Windows still locks the file for it."""
+        try:
+            return path.read_text().strip()
+        except (FileNotFoundError, PermissionError):
+            return ""
 
     def stop_chrome(self):
         self.chrome.terminate()
