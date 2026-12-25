@@ -355,8 +355,9 @@ Keep it short: show me only its step cards, one at a time.</pre>
   });
 
   for (const button of document.querySelectorAll('[data-copy]')) {
+    const label = button.textContent;
+    let timer;
     button.addEventListener('click', async () => {
-      const label = button.textContent;
       try {
         await navigator.clipboard.writeText(el('prompt').textContent);
         button.textContent = 'Copied. Now paste it into your agent';
@@ -364,7 +365,8 @@ Keep it short: show me only its step cards, one at a time.</pre>
         getSelection().selectAllChildren(el('prompt'));
         button.textContent = 'Selected. Now copy it';
       }
-      setTimeout(() => { button.textContent = label; }, 4000);
+      clearTimeout(timer);
+      timer = setTimeout(() => { button.textContent = label; }, 4000);
     });
   }
 
