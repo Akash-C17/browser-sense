@@ -1085,10 +1085,16 @@ def refuse_existing_video(args: list[str]) -> None:
     if index is None or args[index] != "video-start":
         return
     rest = args[index + 1 :]
-    names = [arg for before, arg in zip(["", *rest], rest) if not arg.startswith("-") and before != "--size"]
+    names = [
+        (offset, arg)
+        for offset, (before, arg) in enumerate(zip(["", *rest], rest), start=index + 1)
+        if not arg.startswith("-") and before != "--size"
+    ]
     if not names:
         return
-    path = Path(names[0]).resolve()
+    name_index, raw_name = names[0]
+    path = Path(raw_name).expanduser().resolve()
+    args[name_index] = str(path)
     if path.exists():
         raise PwError(f"Refusing to overwrite existing video: {path}. Choose another name.")
     numbered = re.compile(re.escape(path.stem) + r"-\d+" + re.escape(path.suffix), re.I)

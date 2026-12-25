@@ -643,6 +643,24 @@ class VideoTests(EmptyHome):
             with self.subTest(args=args):
                 pw.refuse_existing_video(["video-start", *args])
 
+    def test_tilde_path_expands_to_home_and_refuses_overwrite(self):
+        expected = (self.home / "demo.webm").resolve()
+        with mock.patch.object(pw, "_session_is_open", return_value=False), \
+                mock.patch.object(pw, "run_visible", return_value=subprocess.CompletedProcess([], 0, "", "")) as start:
+            code, _, err = self.run_pw("--session=one", "video", "start", "~/demo.webm")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(start.call_args.args[0], ["video-start", str(expected)])
+
+        expected.write_bytes(b"old")
+        with mock.patch.object(pw, "_session_is_open", return_value=False), \
+                mock.patch.object(pw, "run_visible") as start:
+            code, _, err = self.run_pw("--session=one", "video", "start", "~/demo.webm")
+            self.assertEqual(code, 2)
+            self.assertIn(f"Refusing to overwrite existing video: {expected}", err)
+            start.assert_not_called()
+
+        self.assertEqual(self.stop("### Result\n- [Video](~/demo.webm)\n"), (0, f"Video: {expected}\n"))
+
 
 if __name__ == "__main__":
     unittest.main()
