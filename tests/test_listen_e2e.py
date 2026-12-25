@@ -264,6 +264,20 @@ class ListenE2E(unittest.TestCase):
         self.page("() => window.incoming('Read /HOME/NEWS today')")
         self.assertEqual(self.next("path", timeout="3s")[0], 0)
 
+    def test_stays_resets_when_text_stops_matching(self):
+        self.start("#status", "--name", "status", "--on", "text", "--match", "green", "--stays", "2s", "--debounce", "0")
+        self.page("() => window.setStatus('green')")
+        time.sleep(0.8)
+        self.page("() => window.setStatus('red')")
+        time.sleep(0.4)
+        code, event = self.next("status", timeout="1.5s")
+        self.assertEqual((code, event["status"]), (124, "timeout"))
+        self.page("() => window.setStatus('green')")
+        started = time.monotonic()
+        code, event = self.next("status", timeout="5s")
+        self.assertEqual((code, event["text"]), (0, "green"))
+        self.assertGreaterEqual(time.monotonic() - started, 1.5)
+
     def test_text_changes_report_before(self):
         self.start("#status", "--name", "status", "--on", "text", "--debounce", "0")
         self.page("() => window.setStatus('typing…')")

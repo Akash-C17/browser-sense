@@ -172,6 +172,9 @@ def parser() -> argparse.ArgumentParser:
     start.add_argument("--on", type=_kinds, default=_kinds(DEFAULT_ON), metavar="KINDS",
                        help="added,removed,text,attr or any (default: added,text)")
     start.add_argument("--match", help="keep only changes whose text contains this (or /regex/flags)")
+    start.add_argument("--stays", type=_duration, metavar="TIME",
+                       help="with --match: wake only after the text stays matching for this long "
+                            "without a break; a change that stops matching starts the count again")
     start.add_argument("--attributes", type=_csv, metavar="NAMES",
                        help="with --on attr: only these attribute names")
     start.add_argument("--debounce", type=_debounce, default=0.5, metavar="TIME",
@@ -395,7 +398,7 @@ INSTALL_JS = r"""
     const listener = {
       name: cfg.name, instance: cfg.instance, config: cfg, queue: [], seq: 0, dropped: 0,
       lastAt: 0, startedAt: Date.now(), target: describe(target), node: target,
-      reattached: 0, detachedAt: 0, dead: false, observer: null, timer: null,
+      reattached: 0, detachedAt: 0, dead: false, observer: null, timer: null, staying: null,
       nodes: new Map(), refresh: el => textOf(el, true)
     };
     // In a chat, someone may write while the agent is answering. The item with the words
@@ -420,9 +423,13 @@ INSTALL_JS = r"""
     const lastText = new WeakMap();
     let shadowRoots = new WeakSet();
     let shadowCount = 0;
-    const push = item => {
-      const subject = item.kind === 'attr' ? (item.after == null ? '' : item.after) : item.text;
-      if (matcher && !matcher(subject)) return null;
+    const staysMs = cfg.staysMs || 0;
+    let stayTimer = null;
+    const clearStay = () => {
+      listener.staying = null;
+      if (stayTimer) { clearTimeout(stayTimer); stayTimer = null; }
+    };
+    const enqueue = item => {
       item.seq = ++listener.seq;
       item.at = Date.now();
       listener.queue.push(item);
@@ -433,6 +440,31 @@ INSTALL_JS = r"""
         listener.dropped += 1;
       }
       return item;
+    };
+    listener.checkStay = () => {
+      if (!listener.staying || listener.dead) return;
+      if (Date.now() - listener.staying.since >= staysMs) {
+        const item = listener.staying.item;
+        clearStay();
+        enqueue(item);
+      }
+    };
+    const push = item => {
+      const subject = item.kind === 'attr' ? (item.after == null ? '' : item.after) : item.text;
+      if (matcher && !matcher(subject)) {
+        if (staysMs > 0) clearStay();
+        return null;
+      }
+      if (staysMs > 0) {
+        if (listener.staying) {
+          listener.staying.item = item;
+          return item;
+        }
+        listener.staying = { item, since: Date.now() };
+        stayTimer = setTimeout(() => { try { listener.checkStay(); } catch (_) {} }, staysMs);
+        return item;
+      }
+      return enqueue(item);
     };
     const seen = new Set();
     const remember = value => {
@@ -609,6 +641,7 @@ INSTALL_JS = r"""
       try { if (listener.guard) listener.guard.disconnect(); } catch (_) {}
       if (listener.timer) clearInterval(listener.timer);
       listener.timer = null;
+      clearStay();
     };
     // Apps often replace a whole container (switching chats, re-rendering a list).
     // Follow the selector to the new element instead of watching a detached one.
@@ -665,6 +698,7 @@ PROBE_JS = r"""
     .map(l => {
       let health = 'ok';
       try { if (typeof l.heal === 'function') health = l.heal(); } catch (_) {}
+      try { if (typeof l.checkStay === 'function') l.checkStay(); } catch (_) {}
       // Changes up to the adapter's cursor were delivered; only now drop them.
       const cursor = cursors && cursors[l.name];
       if (cursor && cursor.instance === l.instance) {
@@ -936,6 +970,8 @@ def _start(options: argparse.Namespace, bridge: Bridge) -> int:
         "newAt": options.new_at,
         "maxKeys": MAX_KEYS,
     }
+    if options.stays is not None:
+        config["staysMs"] = int(options.stays * 1000)
     with bridge.lock():
         reply = _call(bridge, install_code(config))
         if reply.get("status") != "listening":
@@ -956,6 +992,8 @@ def _start(options: argparse.Namespace, bridge: Bridge) -> int:
             "cursor": 0,
             "dropped_seen": 0,
         }
+        if options.stays is not None:
+            registry[options.name]["stays_ms"] = int(options.stays * 1000)
         save_registry(bridge.root, bridge.session, registry)
     started: dict[str, object] = {
         "status": "listening",
@@ -973,6 +1011,8 @@ def _start(options: argparse.Namespace, bridge: Bridge) -> int:
     if options.key:
         # `known` lets the agent check the attribute exists: 0 on a full list means a wrong --key.
         started.update(key=options.key, new_at=options.new_at, known=int(reply.get("known") or 0))
+    if options.stays is not None:
+        started["stays_ms"] = int(options.stays * 1000)
     _emit(started)
     return EXIT_EVENT
 
@@ -1213,6 +1253,8 @@ def _list(bridge: Bridge) -> int:
             }
             if entry.get("key"):
                 row.update(key=entry["key"], new_at=entry.get("new_at"))
+            if entry.get("stays_ms") is not None:
+                row["stays_ms"] = entry["stays_ms"]
             if entry.get("lost_reason"):
                 row["lost_reason"] = entry["lost_reason"]
             if item is not None:
@@ -1277,7 +1319,10 @@ def _stop(options: argparse.Namespace, bridge: Bridge) -> int:
 
 
 def main(args: list[str], bridge: Bridge) -> int:
-    options = parser().parse_args([arg for arg in args if arg != "--json"])
+    cli = parser()
+    options = cli.parse_args([arg for arg in args if arg != "--json"])
+    if options.action == "start" and options.stays is not None and not options.match:
+        cli.error("--stays requires --match")
     try:
         if options.action == "start":
             return _start(options, bridge)

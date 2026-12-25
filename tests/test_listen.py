@@ -125,6 +125,21 @@ class ParserTests(unittest.TestCase):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 listen.parser().parse_args(["start", *bad])
 
+    def test_stays_duration_and_requires_match(self):
+        options = listen.parser().parse_args(["start", "#status", "--match", "green", "--stays", "5m"])
+        self.assertEqual(options.stays, 300.0)
+        self.assertIsNone(listen.parser().parse_args(["start"]).stays)
+        with self.assertRaises(SystemExit) as ctx, contextlib.redirect_stderr(io.StringIO()):
+            listen.parser().parse_args(["start", "#status", "--match", "green", "--stays", "0"])
+        self.assertEqual(ctx.exception.code, 2)
+        with tempfile.TemporaryDirectory() as directory:
+            fake = FakeBridge(Path(directory), [])
+            stderr = io.StringIO()
+            with self.assertRaises(SystemExit) as ctx, contextlib.redirect_stderr(stderr):
+                listen.main(["start", "#status", "--stays", "5m"], fake.bridge)
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn("--stays requires --match", stderr.getvalue())
+
 
 @unittest.skipUnless(shutil.which("node"), "node is required to syntax-check generated code")
 class GeneratedCodeTests(unittest.TestCase):
@@ -193,6 +208,60 @@ class GeneratedCodeTests(unittest.TestCase):
     def test_match_says_how_to_look_for_a_short_path(self):
         self.assertIn("leave out the first /", self.run_match("/users/id", "users")["error"])
         self.assertEqual(self.run_match("users/id", "users", "/users/id")["matches"], ["/users/id"])
+
+    def test_stays_holds_until_duration_and_resets_on_non_match(self):
+        config = {"name": "status", "on": ["text"], "match": "green", "staysMs": 2000,
+                  "maxQueue": 20, "maxText": 1000}
+        harness = """
+            let now = 1000;
+            Date.now = () => now;
+            const timers = [];
+            global.window = {addEventListener() {}};
+            global.location = {href: 'about:blank'};
+            global.MutationObserver = class {
+                constructor(callback) { this.callback = callback; }
+                observe() {}
+                disconnect() {}
+            };
+            global.setInterval = () => 0;
+            global.setTimeout = (fn, ms) => { const t = {fn, at: now + ms, cleared: false}; timers.push(t); return t; };
+            global.clearTimeout = t => { if (t) t.cleared = true; };
+            const install = (%s);
+            const result = install([{tagName: 'P', nodeType: 1, isConnected: true}, %s]);
+            const listener = window.__pwListen.listeners.status;
+            const emit = text => {
+                const node = {tagName: 'P', nodeType: 1, isConnected: true, textContent: text};
+                const target = {parentElement: node, data: text};
+                listener.observer.callback([{type: 'characterData', target, oldValue: ''}]);
+            };
+            emit('green');
+            const afterFirst = listener.queue.length;
+            now = 2000;
+            emit('red');
+            const clearedFirst = timers[0].cleared;
+            now = 2500;
+            emit('green');
+            now = 4000;
+            listener.checkStay();
+            const beforeDue = listener.queue.length;
+            now = 4500;
+            listener.checkStay();
+            console.log(JSON.stringify({
+                error: result.error || null,
+                afterFirst,
+                clearedFirst,
+                beforeDue,
+                matches: listener.queue.map(item => item.text)
+            }));
+        """ % (listen.INSTALL_JS, json.dumps(config))
+        result = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertIsNone(data["error"])
+        self.assertEqual(data["afterFirst"], 0)
+        self.assertTrue(data["clearedFirst"])
+        self.assertEqual(data["beforeDue"], 0)
+        self.assertEqual(data["matches"], ["green"])
 
     def test_refs_map_to_aria_ref_selectors(self):
         code = listen.install_code({"name": "inbox", "target": "f1e7"})
