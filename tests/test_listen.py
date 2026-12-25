@@ -98,6 +98,12 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(listen._duration("250ms"), 0.25)
         self.assertEqual(listen._duration("30m"), 1800.0)
         self.assertEqual(listen._debounce("0"), 0.0)
+        self.assertEqual(listen._debounce("500ms"), 0.5)
+        self.assertEqual(listen._debounce("2s"), 2.0)
+        self.assertEqual(listen._debounce("30s"), 30.0)
+        for too_long in ("31s", "500"):
+            with self.assertRaisesRegex(Exception, r"30s.*500ms", msg=too_long):
+                listen._debounce(too_long)
         for forever in ("0", "0.0", "0ms", "0s", "0m", "0h", "none", "never"):
             self.assertIsNone(listen.timeout(forever), forever)
         self.assertEqual(listen.timeout("5s"), 5.0)

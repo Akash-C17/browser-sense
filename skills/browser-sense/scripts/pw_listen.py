@@ -104,8 +104,17 @@ def _duration(value: str, *, allow_zero: bool = False) -> float:
     return seconds
 
 
+MAX_DEBOUNCE_SECONDS = 30.0
+
+
 def _debounce(value: str) -> float:
-    return _duration(value, allow_zero=True)
+    seconds = _duration(value, allow_zero=True)
+    if seconds > MAX_DEBOUNCE_SECONDS:
+        raise argparse.ArgumentTypeError(
+            f"debounce {value!r} ({seconds:g}s) exceeds the {MAX_DEBOUNCE_SECONDS:g}s limit; "
+            "plain numbers mean seconds (use e.g. 500ms for milliseconds)"
+        )
+    return seconds
 
 
 def timeout(value: str) -> float | None:
@@ -166,7 +175,8 @@ def parser() -> argparse.ArgumentParser:
     start.add_argument("--attributes", type=_csv, metavar="NAMES",
                        help="with --on attr: only these attribute names")
     start.add_argument("--debounce", type=_debounce, default=0.5, metavar="TIME",
-                       help="wait until changes are quiet this long, then deliver them together (default: 500ms)")
+                       help="wait until changes are quiet this long, then deliver them together; "
+                            "plain numbers mean seconds, max 30s (default: 500ms)")
     start.add_argument("--key", type=_attribute, metavar="ATTR",
                        help="for lists that re-render (chats, feeds): identify items by this attribute, "
                             "e.g. data-id, and report each item once; rows the page adds back and "
