@@ -340,12 +340,20 @@ INSTALL_JS = r"""
     if (!target) return { error: 'target not found' };
     let matcher = null;
     if (cfg.match) {
-      const literal = /^\/([\s\S]+)\/([imsuy]*)$/.exec(cfg.match);
+      // `/home/music` has the shape of `/regex/flags` too. Known letters are flags, one or two with an
+      // unknown letter are a slip, and anything longer is a path.
+      const shape = /^\/([\s\S]+)\/([a-z]*)$/i.exec(cfg.match);
+      const unknown = shape && /[^gimsuvy]/.exec(shape[2]);
+      if (unknown && shape[2].length < 3) {
+        return { error: `unknown flag ${unknown[0]} in --match ${cfg.match}; to look for it as plain text, leave out the first /` };
+      }
+      const literal = unknown ? null : shape;
       if (literal) {
         let re;
         try { re = new RegExp(literal[1], literal[2]); }
         catch (error) { return { error: `invalid --match regex: ${error.message}` }; }
-        matcher = text => re.test(text);
+        // With `g` or `y`, test() would start the next text where it stopped in this one.
+        matcher = text => { re.lastIndex = 0; return re.test(text); };
       } else {
         const needle = cfg.match.toLowerCase();
         matcher = text => text.toLowerCase().includes(needle);

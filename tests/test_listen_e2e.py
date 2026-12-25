@@ -242,6 +242,28 @@ class ListenE2E(unittest.TestCase):
         code, event = self.next("calls")
         self.assertEqual((code, event["listener"]), (0, "calls"))
 
+    def test_match_global_regex_matches_repeated_text(self):
+        self.start("#messages", "--name", "global", "--on", "added", "--match", "/passed/g", "--debounce", "0")
+        self.start("#messages", "--name", "global-i", "--on", "added", "--match", "/passed/gi", "--debounce", "0")
+        for _ in range(2):
+            self.page("() => window.incoming('passed')")
+            self.assertEqual(self.next("global", timeout="3s")[0], 0)
+            self.assertEqual(self.next("global-i", timeout="3s")[0], 0)
+        self.page("() => window.incoming('PASSED')")
+        self.assertEqual(self.next("global-i", timeout="3s")[0], 0)
+        self.assertEqual(self.next("global", timeout="2s")[0], 124)
+
+    def test_match_unknown_regex_flag(self):
+        code, _, error = self.listen("start", "#messages", "--match", "/passed/x")
+        self.assertNotEqual(code, 0)
+        self.assertIn("flag", error)
+        self.assertIn("x", error)
+
+    def test_match_path_is_plain_text(self):
+        self.start("#messages", "--name", "path", "--on", "added", "--match", "/home/news", "--debounce", "0")
+        self.page("() => window.incoming('Read /HOME/NEWS today')")
+        self.assertEqual(self.next("path", timeout="3s")[0], 0)
+
     def test_text_changes_report_before(self):
         self.start("#status", "--name", "status", "--on", "text", "--debounce", "0")
         self.page("() => window.setStatus('typing…')")

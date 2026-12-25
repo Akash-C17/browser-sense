@@ -138,6 +138,56 @@ class GeneratedCodeTests(unittest.TestCase):
         self.assert_parses(listen.stop_code(["inbox"]))
         self.assert_parses(listen.stop_code(None))
 
+    def run_match(self, pattern: str, *messages: str) -> dict:
+        # Drive the installed observer without needing a browser binary.
+        config = {"name": "test", "on": ["added"], "match": pattern,
+                  "maxQueue": 20, "maxText": 1000}
+        harness = """
+            global.window = {addEventListener() {}};
+            global.location = {href: 'about:blank'};
+            global.MutationObserver = class {
+                constructor(callback) { this.callback = callback; }
+                observe() {}
+                disconnect() {}
+            };
+            global.setInterval = () => 0;
+            const install = (%s);
+            const result = install([{tagName: 'DIV'}, %s]);
+            if (!result.error) {
+                const listener = window.__pwListen.listeners.test;
+                for (const text of %s) {
+                    const node = {tagName: 'P', nodeType: 1, isConnected: true, textContent: text};
+                    listener.observer.callback([{type: 'childList', addedNodes: [node], removedNodes: []}]);
+                }
+                result.matches = listener.queue.map(item => item.text);
+            }
+            console.log(JSON.stringify(result));
+        """ % (listen.INSTALL_JS, json.dumps(config), json.dumps(messages))
+        result = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_match_global_regex_does_not_keep_state(self):
+        texts = ("passed", "passed", "PASSED")
+        self.assertEqual(self.run_match("/passed/g", *texts)["matches"], ["passed", "passed"])
+        self.assertEqual(self.run_match("/passed/gi", *texts)["matches"], list(texts))
+
+    def test_match_unknown_regex_flag_reports_error(self):
+        result = self.run_match("/passed/x")
+        self.assertIn("flag", result["error"])
+        self.assertIn("x", result["error"])
+
+    def test_match_path_remains_plain_text(self):
+        # Each of these ends in letters that are partly flags.
+        for path in ("/home/news", "/home/music", "/docs/guides", "/build/dist", "/home/dev"):
+            with self.subTest(path=path):
+                there = f"Read {path.upper()} today"
+                self.assertEqual(self.run_match(path, path.split("/")[1], there)["matches"], [there])
+
+    def test_match_says_how_to_look_for_a_short_path(self):
+        self.assertIn("leave out the first /", self.run_match("/users/id", "users")["error"])
+        self.assertEqual(self.run_match("users/id", "users", "/users/id")["matches"], ["/users/id"])
+
     def test_refs_map_to_aria_ref_selectors(self):
         code = listen.install_code({"name": "inbox", "target": "f1e7"})
         self.assertIn("aria-ref=", code)
