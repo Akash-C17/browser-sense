@@ -140,6 +140,15 @@ class ParserTests(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 2)
             self.assertIn("--stays requires --match", stderr.getvalue())
 
+    def test_stays_needs_something_that_can_stay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fake = FakeBridge(Path(directory), [])
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                code = listen.main(["start", "#status", "--on", "removed", "--match", "green", "--stays", "5m"], fake.bridge)
+            self.assertEqual((code, fake.codes), (1, []))
+            self.assertIn("--on must include added, text or attr", stderr.getvalue())
+
 
 @unittest.skipUnless(shutil.which("node"), "node is required to syntax-check generated code")
 class GeneratedCodeTests(unittest.TestCase):
@@ -215,7 +224,6 @@ class GeneratedCodeTests(unittest.TestCase):
         harness = """
             let now = 1000;
             Date.now = () => now;
-            const timers = [];
             global.window = {addEventListener() {}};
             global.location = {href: 'about:blank'};
             global.MutationObserver = class {
@@ -224,44 +232,37 @@ class GeneratedCodeTests(unittest.TestCase):
                 disconnect() {}
             };
             global.setInterval = () => 0;
-            global.setTimeout = (fn, ms) => { const t = {fn, at: now + ms, cleared: false}; timers.push(t); return t; };
-            global.clearTimeout = t => { if (t) t.cleared = true; };
             const install = (%s);
             const result = install([{tagName: 'P', nodeType: 1, isConnected: true}, %s]);
             const listener = window.__pwListen.listeners.status;
-            const emit = text => {
-                const node = {tagName: 'P', nodeType: 1, isConnected: true, textContent: text};
+            const place = () => ({tagName: 'P', nodeType: 1, isConnected: true, childNodes: []});
+            const status = place(), clock = place();
+            const emit = (node, text) => {
+                node.textContent = text;
                 const target = {parentElement: node, data: text};
                 listener.observer.callback([{type: 'characterData', target, oldValue: ''}]);
             };
-            emit('green');
-            const afterFirst = listener.queue.length;
-            now = 2000;
-            emit('red');
-            const clearedFirst = timers[0].cleared;
-            now = 2500;
-            emit('green');
-            now = 4000;
-            listener.checkStay();
-            const beforeDue = listener.queue.length;
-            now = 4500;
-            listener.checkStay();
+            const heard = [];
+            const at = (time, act) => { now = time; if (act) act(); listener.review(); heard.push([time, listener.queue.length]); };
+            at(1000, () => emit(status, 'green'));
+            at(2000, () => emit(status, 'red'));
+            at(2500, () => emit(status, 'green'));
+            at(4000, () => emit(clock, 'checked 4 seconds ago'));
+            at(4499);
+            at(4500);
+            at(9000, () => emit(status, 'green again'));
             console.log(JSON.stringify({
                 error: result.error || null,
-                afterFirst,
-                clearedFirst,
-                beforeDue,
-                matches: listener.queue.map(item => item.text)
+                heard,
+                items: listener.queue.map(item => [item.text, item.since, item.at])
             }));
         """ % (listen.INSTALL_JS, json.dumps(config))
         result = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertIsNone(data["error"])
-        self.assertEqual(data["afterFirst"], 0)
-        self.assertTrue(data["clearedFirst"])
-        self.assertEqual(data["beforeDue"], 0)
-        self.assertEqual(data["matches"], ["green"])
+        self.assertEqual(data["heard"], [[1000, 0], [2000, 0], [2500, 0], [4000, 0], [4499, 0], [4500, 1], [9000, 1]])
+        self.assertEqual(data["items"], [["green", 2500, 4500]])
 
     def test_refs_map_to_aria_ref_selectors(self):
         code = listen.install_code({"name": "inbox", "target": "f1e7"})
